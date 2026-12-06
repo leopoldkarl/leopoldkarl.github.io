@@ -10,6 +10,11 @@
 #        node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 #   npx wrangler deploy
 #
+# Gemeinsamer Kalender mit Sophia (/kalender-mit-sophia), zusaetzlich:
+#   npx wrangler secret put SOPHIA_TOKEN
+#     -> wieder 32 Zufallsbytes; gilt nur fuer /s/sophia
+#   npx wrangler deploy
+#
 # Der Token ist ein Cloudflare-Secret; er steht weder im Repo noch in dieser Datei.
 
 name = "kalender"

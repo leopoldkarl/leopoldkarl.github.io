@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./kalender.css" />
+  <link rel="stylesheet" href="/kalender/kalender.css" />
 </head>
 <body>
 <div class="app">
@@ -35,6 +35,8 @@
       <button data-page="kalender" role="tab" aria-selected="false" title="Kalender">K</button>
       <button data-page="ss" role="tab" aria-selected="false" title="Simple and Stupid">SS</button>
     </nav>
+    <!-- Statt der Reiter: nur im gemeinsamen Kalender sichtbar (kalender.css). -->
+    <span class="modus-name">Kalender mit Sophia</span>
 
     <div class="topbar-group">
       <button id="btn-today">Heute</button>
@@ -341,6 +343,16 @@
         <label for="sync-pass2">Passphrase wiederholen</label>
         <input id="sync-pass2" type="password" autocomplete="off" spellcheck="false" />
       </div>
+      <!-- Nur im gemeinsamen Kalender mit Sophia sichtbar (siehe modus.js). -->
+      <div class="field" id="sync-import-row" hidden>
+        <label class="check"><input id="sync-import" type="checkbox" />
+          Auf diesem Gerät meine Termine aus /kalender übernehmen</label>
+        <p class="hint">
+          Nur auf Leos Geräten einschalten. Übernommen wird alles außer Geburtstagen, als
+          bearbeitbare Kopien; eine Änderung in /kalender überschreibt die Kopie.
+        </p>
+        <div id="sync-import-state" class="hint"></div>
+      </div>
       <p id="sync-msg" class="bd-note" role="status"></p>
       <div class="field">
         <label>Sicherungen aus Konflikten</label>
@@ -393,6 +405,6 @@
   </form>
 </dialog>
 
-<script type="module" src="./js/app.js"></script>
+<script type="module" src="/kalender/js/app.js"></script>
 </body>
 </html>

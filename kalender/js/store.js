@@ -759,6 +759,12 @@ export function normalizeEvent(ev) {
     // Mathe- oder Trainingsplan stammt, die Angaben mit, die nur dort
     // dargestellt und bearbeitet werden.
     plan: normalizePlan(ev.plan),
+    // Nur im gemeinsamen Kalender mit Sophia: Kopie eines Termins aus
+    // /kalender, mit dessen ID und dem Fingerabdruck bei der letzten
+    // Uebernahme (siehe sophia.js). Fehlt bei allen anderen Terminen.
+    ...(ev.quelle && typeof ev.quelle.id === 'string' && ev.quelle.id
+      ? { quelle: { id: ev.quelle.id, fp: String(ev.quelle.fp || '') } }
+      : {}),
   };
   if (out.allDay) {
     out.start = String(out.start).slice(0, 10);
@@ -872,6 +878,18 @@ export function migrate(state) {
   s.dayPlans = (s.dayPlans && typeof s.dayPlans === 'object') ? s.dayPlans : {};
 
   s.ss = normalizeSs(s.ss);
+  // Buchfuehrung der Uebernahme aus /kalender (nur im gemeinsamen Kalender).
+  if (state.leoImport && typeof state.leoImport === 'object') {
+    const b = state.leoImport.bekannt;
+    s.leoImport = {
+      v: Math.max(0, Number(state.leoImport.v) || 0),
+      bekannt: (b && typeof b === 'object')
+        ? Object.fromEntries(Object.entries(b).filter(([k, v]) => k && typeof v === 'string'))
+        : {},
+    };
+  } else {
+    delete s.leoImport;
+  }
 
   s.journal = (s.journal && typeof s.journal === 'object') ? s.journal : {};
   for (const [k, v] of Object.entries(s.journal)) {

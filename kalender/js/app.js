@@ -7,7 +7,7 @@ import {
   parseDateInput, formatDateInput, parseTimeInput, isoWeekKey, WEEKDAY_LONG,
 } from './dates.js';
 import {
-  Store, LocalStorageAdapter, uid, clampHeight, normalizeItem, sortItems,
+  Store, LocalStorageAdapter, uid, clampHeight, normalizeItem, sortItems, normalizeEvent, migrate,
 } from './store.js';
 import { occurrencesInRange, describeRule } from './recurrence.js';
 import { toICS, parseICS } from './ics.js';
@@ -28,30 +28,34 @@ import { renderSS, parseStunden, fmtStunden, tagesSumme, SS_FELDER } from './ss.
 import { readProjekte, offeneAufgaben, aufgabeErledigt, PROJEKTE_KEY } from './projektquelle.js';
 import { ladeAktivitaeten, wochenIst, tagesIst } from './trainingquelle.js';
 import {
-  SyncClient, establishKey, loadConfig, saveConfig, conflictCopies,
+  SyncClient, establishKey, loadConfig, saveConfig, conflictCopies, loadMeta, leseStand, PROFILE,
 } from './sync.js';
+import { uebernehmen } from './sophia.js';
+import { zusammenfuehren } from './zusammenfuehren.js';
 import { loadKey, saveKey, clearKey } from './keystore.js';
+import { MODUS, pref } from './modus.js';
 
-const adapter = new LocalStorageAdapter('kalender.v1');
+const adapter = new LocalStorageAdapter(MODUS.speicher);
 const store = new Store(adapter);
 
 // Reihenfolge der Reiter — auch die Reihenfolge fuer Strg+A und 1..5.
-const PAGES = [
+// Im gemeinsamen Kalender mit Sophia gibt es nur K.
+const PAGES = MODUS.seiten || [
   'aufgaben', 'tagesplanung', 'wochenplanung', 'matheplan', 'trainingsplan', 'tagebuch', 'kalender', 'ss',
 ];
 
 const ui = {
-  page: localStorage_get('kalender.page', 'aufgaben'),
-  planMode: localStorage_get('kalender.planmode', 'week'),   // 'week' | 'template'
+  page: MODUS.seiten ? MODUS.seiten[0] : localStorage_get(pref('page'), 'aufgaben'),
+  planMode: localStorage_get(pref('planmode'), 'week'),   // 'week' | 'template'
   templateId: null,
-  view: localStorage_get('kalender.view', 'week'),
-  taskView: localStorage_get('kalender.taskview', 'day'),
-  ssView: localStorage_get('kalender.ssview', 'day'),
+  view: localStorage_get(pref('view'), 'week'),
+  taskView: localStorage_get(pref('taskview'), 'day'),
+  ssView: localStorage_get(pref('ssview'), 'day'),
   cursor: new Date(),
   selected: ymd(new Date()),
   miniCursor: startOfMonth(new Date()),
   scrollTop: null,
-  sidebar: localStorage_get('kalender.sidebar', 'on') !== 'off',
+  sidebar: localStorage_get(pref('sidebar'), 'on') !== 'off',
 };
 
 const undoStack = [];
@@ -87,7 +91,7 @@ function colorOf(catId) { return store.category(catId).color; }
  */
 function setSidebar(visible) {
   ui.sidebar = visible;
-  localStorage_set('kalender.sidebar', visible ? 'on' : 'off');
+  localStorage_set(pref('sidebar'), visible ? 'on' : 'off');
   document.querySelector('.app').classList.toggle('sidebar-hidden', !visible);
   const b = $('#btn-sidebar');
   b.setAttribute('aria-pressed', String(visible));
@@ -297,7 +301,7 @@ function renderSyncBadge({ state, detail, updatedAt } = { state: 'aus' }) {
 /** Der Schluessel dieses Geraets; einmal aus IndexedDB geholt und gemerkt. */
 async function currentKey() {
   if (keyCache) return keyCache;
-  keyCache = await loadKey();
+  keyCache = await loadKey(MODUS.sync.keyId);
   return keyCache;
 }
 
@@ -305,8 +309,15 @@ function buildSync() {
   sync = new SyncClient({
     store,
     getKey: currentKey,
-    onRemoteState: (state) => applyExternal(state, { quelle: 'server' }),
+    onRemoteState: (state) => {
+      applyExternal(state, { quelle: 'server' });
+      // Ein neuer gemeinsamer Stand vom Server: Leos Termine darauf neu abgleichen.
+      planeUebernahme();
+    },
     onStatus: renderSyncBadge,
+    profil: MODUS.sync,
+    // Im gemeinsamen Kalender schreiben zwei: Konflikte je Termin vereinen.
+    zusammenfuehren: MODUS.name === 'sophia' ? zusammenfuehren : null,
   });
   return sync;
 }
@@ -315,8 +326,11 @@ async function startSync() {
   buildSync();
   if (!sync.enabled) { renderSyncBadge({ state: 'aus' }); return; }
   const key = await currentKey();
-  if (!key) { renderSyncBadge({ state: 'gesperrt' }); return; }
+  if (!key) { renderSyncBadge({ state: 'gesperrt' }); planeUebernahme(); return; }
   sync.start();
+  // Erst den gemeinsamen Stand holen, dann Leos Termine darauf abgleichen —
+  // sonst entstuenden Kopien auf einem veralteten Stand.
+  sync.pull().finally(planeUebernahme);
 }
 
 /* ---- Dialog ---- */
@@ -328,17 +342,25 @@ function syncMsg(text, ok = false) {
 }
 
 async function openSyncDialog() {
-  const cfg = loadConfig();
-  $('#sync-url').value = cfg ? cfg.url : '';
-  $('#sync-token').value = cfg ? cfg.token : '';
+  const cfg = loadConfig(MODUS.sync);
+  // Im gemeinsamen Kalender auf Leos Geraet: Adresse (und Token) aus dem
+  // eigenen Abgleich vorschlagen, damit man sie nicht suchen muss.
+  const vorschlag = !cfg && MODUS.name === 'sophia' ? loadConfig(PROFILE.kalender) : null;
+  $('#sync-url').value = cfg ? cfg.url : (vorschlag ? vorschlag.url : '');
+  $('#sync-token').value = cfg ? cfg.token : (vorschlag ? vorschlag.token : '');
+  if (MODUS.name === 'sophia') {
+    $('#sync-import-row').hidden = false;
+    $('#sync-import').checked = uebernahmeAn();
+    $('#sync-import-state').textContent = uebernahmeStand;
+  }
   $('#sync-pass').value = '';
   $('#sync-pass2').value = '';
   syncMsg(cfg ? 'Eingerichtet. Passphrase nur nötig, wenn du sie ändern oder dieses Gerät entsperren willst.' : '');
   $('#sync-off').hidden = !cfg;
 
-  const liste = conflictCopies();
+  const liste = conflictCopies(MODUS.sync);
   $('#sync-conflicts').textContent = liste.length
-    ? `${liste.length} Sicherung(en): ${liste.map((k) => k.replace('kalender.conflict.', '')).join(', ')} — im Menü über „Import“ einspielbar, wenn du sie brauchst.`
+    ? `${liste.length} Sicherung(en): ${liste.map((k) => k.replace(MODUS.sync.conflictPrefix, '')).join(', ')} — im Menü über „Import“ einspielbar, wenn du sie brauchst.`
     : 'keine';
 
   $('#sync-dialog').showModal();
@@ -361,22 +383,24 @@ async function saveSyncDialog() {
   syncMsg('Verbinde…');
   try {
     if (pass) {
-      const r = await establishKey(config, pass);
-      await saveKey(r.key, r.salt, r.iterations);
+      const r = await establishKey(config, pass, undefined, MODUS.sync);
+      await saveKey(r.key, r.salt, r.iterations, MODUS.sync.keyId);
       keyCache = { key: r.key, salt: r.salt, iterations: r.iterations };
-      saveConfig(config);
+      saveConfig(config, MODUS.sync);
       if (!sync) buildSync();
       sync.reconfigure(config);
       sync.setVersion(r.version, null);
+      if (r.remoteState) sync.merkeBasis(r.remoteState);
       if (r.remoteState) {
         applyExternal(r.remoteState, { quelle: 'server' });
+        planeUebernahme();
         syncMsg(`Verbunden. Stand vom Server übernommen (Version ${r.version}).`, true);
       } else {
         await sync.push({ force: true });
         syncMsg('Verbunden. Der Server war leer und hat jetzt deinen Stand.', true);
       }
     } else {
-      saveConfig(config);
+      saveConfig(config, MODUS.sync);
       if (!sync) buildSync();
       sync.reconfigure(config);
       syncMsg('Adresse und Token übernommen.', true);
@@ -388,10 +412,92 @@ async function saveSyncDialog() {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Gemeinsamer Kalender: Leos Termine uebernehmen                      */
+/* ------------------------------------------------------------------ */
+//
+// Laeuft nur im gemeinsamen Kalender und nur auf Geraeten, auf denen das
+// ausdruecklich eingeschaltet ist (Leos Geraete). Auf Sophias Geraeten gibt
+// es keinen Stand von /kalender — und waere aus Versehen einer da (einmal
+// /kalender geoeffnet), duerfte der nicht als „Leo hat alles geloescht"
+// gelesen werden. Die Regeln selbst stehen in sophia.js.
+
+const UEBERNAHME_KEY = 'sophia.import';
+let uebernahmeTimer = null;
+let uebernahmeLaeuft = false;
+let uebernahmeStand = 'Noch nicht gelaufen.';
+
+function uebernahmeAn() {
+  return MODUS.name === 'sophia' && localStorage_get(UEBERNAHME_KEY, '') === 'an';
+}
+
+function planeUebernahme() {
+  if (!uebernahmeAn()) return;
+  clearTimeout(uebernahmeTimer);
+  uebernahmeTimer = setTimeout(() => { uebernahmeJetzt(); }, 400);
+}
+
+/**
+ * Leos neuesten Stand besorgen: vom Server, wenn sein Abgleich auf diesem
+ * Geraet eingerichtet und entsperrt ist, sonst aus dem Speicher dieses
+ * Browsers. Mit der Version, auf der er beruht — gegen Rueckschritte.
+ */
+async function leosStand() {
+  let lokal = null;
+  try { lokal = JSON.parse(localStorage.getItem('kalender.v1')); } catch { /* leer */ }
+  const lokalV = loadMeta(PROFILE.kalender).version || 0;
+  const cfg = loadConfig(PROFILE.kalender);
+  if (cfg) {
+    try {
+      const key = await loadKey(PROFILE.kalender.keyId);
+      if (key) {
+        const r = await leseStand(cfg, key, PROFILE.kalender);
+        if (r.state && r.version >= lokalV) return { state: r.state, version: r.version, woher: 'Server' };
+      }
+    } catch { /* offline oder gesperrt: dann eben der lokale Stand */ }
+  }
+  return { state: lokal, version: lokalV, woher: 'diesem Browser' };
+}
+
+async function uebernahmeJetzt() {
+  if (!uebernahmeAn() || uebernahmeLaeuft) return;
+  uebernahmeLaeuft = true;
+  try {
+    const src = await leosStand();
+    const quelle = src.state ? migrate(src.state) : null;
+    const r = uebernehmen(store.state, quelle, src.version);
+    const zeit = new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+    if (!r.state) {
+      uebernahmeStand = r.grund
+        ? `${zeit}: ${r.grund}`
+        : `${zeit}: aktuell (Stand aus ${src.woher}, Version ${src.version}).`;
+      return;
+    }
+    store.mutate((s) => {
+      s.events = r.state.events.map(normalizeEvent);
+      s.categories = r.state.categories;
+      s.leoImport = r.state.leoImport;
+    });
+    buildCatPick();
+    renderKeepScroll();
+    const teile = [];
+    if (r.neu) teile.push(`${r.neu} neu`);
+    if (r.geaendert) teile.push(`${r.geaendert} geändert`);
+    if (r.entfernt) teile.push(`${r.entfernt} entfernt`);
+    uebernahmeStand = `${zeit}: ${teile.join(', ') || 'Buchführung nachgezogen'} (Stand aus ${src.woher}, Version ${src.version}).`;
+    if (teile.length) toast(`Aus deinem Kalender: ${teile.join(', ')}.`);
+  } catch (err) {
+    uebernahmeStand = `Fehler: ${err && err.message ? err.message : err}`;
+    console.error(err);
+  } finally {
+    uebernahmeLaeuft = false;
+  }
+}
+
 async function turnSyncOff() {
   if (sync) sync.reconfigure(null);
-  saveConfig(null);
-  try { await clearKey(); } catch { /* egal */ }
+  saveConfig(null, MODUS.sync);
+  try { await clearKey(MODUS.sync.keyId); } catch { /* egal */ }
   keyCache = null;
   renderSyncBadge({ state: 'aus' });
   $('#sync-dialog').close();
@@ -460,7 +566,7 @@ function setPage(page, { updateHash = true } = {}) {
   ui.page = page;
   // Auf Aufgaben- und Tagebuchseite ist der gewaehlte Tag das, was zaehlt.
   if (page !== 'kalender') ui.cursor = parseYmd(ui.selected);
-  localStorage_set('kalender.page', page);
+  localStorage_set(pref('page'), page);
   if (updateHash && location.hash.slice(1) !== page) location.hash = page;
   if (page === 'trainingsplan') trainingIstHolen({ frisch: true });
 
@@ -730,7 +836,7 @@ function renderSsPage() {
 function setSsView(v) {
   flushSsPending();
   ui.ssView = v;
-  localStorage_set('kalender.ssview', v);
+  localStorage_set(pref('ssview'), v);
   ui.cursor = parseYmd(ui.selected);
   renderKeepScroll();
 }
@@ -1036,7 +1142,7 @@ function escapeHtml(s) {
 function setView(v) {
   ui.view = v;
   ui.scrollTop = null;
-  localStorage_set('kalender.view', v);
+  localStorage_set(pref('view'), v);
   render();
 }
 
@@ -1785,7 +1891,7 @@ function bind() {
   for (const b of document.querySelectorAll('[data-taskview]')) {
     b.addEventListener('click', () => {
       ui.taskView = b.dataset.taskview;
-      localStorage_set('kalender.taskview', ui.taskView);
+      localStorage_set(pref('taskview'), ui.taskView);
       render();
     });
   }
@@ -1894,7 +2000,7 @@ function bind() {
       ui.selected = goto.dataset.gotoday;
       ui.cursor = parseYmd(ui.selected);
       ui.taskView = 'day';
-      localStorage_set('kalender.taskview', 'day');
+      localStorage_set(pref('taskview'), 'day');
       renderKeepScroll();
     }
   });
@@ -2268,7 +2374,7 @@ function bind() {
       const mode = e.target.closest('[data-plmode]');
       if (mode) {
         ui.planMode = mode.dataset.plmode;
-        localStorage_set('kalender.planmode', ui.planMode);
+        localStorage_set(pref('planmode'), ui.planMode);
         render();
         return;
       }
@@ -2277,7 +2383,7 @@ function bind() {
         const t = store.createTemplate(`Wochenvorlage ${store.state.planTemplates.length + 1}`, ymd(new Date()));
         ui.templateId = t.id;
         ui.planMode = 'template';
-        localStorage_set('kalender.planmode', 'template');
+        localStorage_set(pref('planmode'), 'template');
         render();
         return;
       }
@@ -2499,6 +2605,30 @@ function bind() {
   $('#sync-off').addEventListener('click', () => { turnSyncOff(); });
   $('#sync-cancel').addEventListener('click', () => { $('#sync-dialog').close(); });
 
+  /* ---- Gemeinsamer Kalender: Uebernahme aus /kalender ---- */
+  if (MODUS.name === 'sophia') {
+    document.title = 'Kalender mit Sophia';
+    $('#sync-token').placeholder = 'SOPHIA_TOKEN (Sophia) oder API_TOKEN (Leo)';
+    $('#sync-import').addEventListener('change', (e) => {
+      localStorage_set(UEBERNAHME_KEY, e.target.checked ? 'an' : 'aus');
+      if (e.target.checked) {
+        $('#sync-import-state').textContent = 'Läuft…';
+        uebernahmeJetzt().then(() => { $('#sync-import-state').textContent = uebernahmeStand; });
+      } else {
+        $('#sync-import-state').textContent = 'Auf diesem Gerät ausgeschaltet.';
+      }
+    });
+    // Leo aendert in /kalender (anderer Tab) oder dessen Abgleich holt etwas.
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'kalender.v1' || e.key === 'kalender.syncmeta') planeUebernahme();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') planeUebernahme();
+    });
+    window.addEventListener('focus', planeUebernahme);
+    setInterval(planeUebernahme, 5 * 60 * 1000);
+  }
+
   $('#btn-categories').addEventListener('click', () => {
     renderCategoryEditor();
     $('#category-dialog').showModal();
@@ -2570,7 +2700,7 @@ function bind() {
     const next = cur === 'dark' ? 'light' : (cur === 'light' ? '' : 'dark');
     if (next) document.documentElement.setAttribute('data-theme', next);
     else document.documentElement.removeAttribute('data-theme');
-    localStorage_set('kalender.theme', next);
+    localStorage_set(pref('theme'), next);
   });
   $('#btn-menu-close').addEventListener('click', () => $('#menu-dialog').close());
 
@@ -2601,19 +2731,19 @@ function bind() {
       case 'm': case 'M': if (ui.page === 'kalender') setView('month'); break;
       case 'w': case 'W':
         if (ui.page === 'kalender') setView('week');
-        else if (ui.page === 'aufgaben') { ui.taskView = 'week'; localStorage_set('kalender.taskview', 'week'); render(); }
+        else if (ui.page === 'aufgaben') { ui.taskView = 'week'; localStorage_set(pref('taskview'), 'week'); render(); }
         else if (ui.page === 'ss') setSsView('week');
         break;
       case 'v': case 'V':
         if (ui.page === 'wochenplanung') {
           ui.planMode = ui.planMode === 'template' ? 'week' : 'template';
-          localStorage_set('kalender.planmode', ui.planMode);
+          localStorage_set(pref('planmode'), ui.planMode);
           render();
         }
         break;
       case 'd': case 'D':
         if (ui.page === 'kalender') setView('day');
-        else if (ui.page === 'aufgaben') { ui.taskView = 'day'; localStorage_set('kalender.taskview', 'day'); render(); }
+        else if (ui.page === 'aufgaben') { ui.taskView = 'day'; localStorage_set(pref('taskview'), 'day'); render(); }
         else if (ui.page === 'ss') setSsView('day');
         break;
       case 's': case 'S': setSidebar(!ui.sidebar); break;
@@ -2669,7 +2799,7 @@ function bind() {
 /* ------------------------------------------------------------------ */
 
 async function main() {
-  const theme = localStorage_get('kalender.theme', '');
+  const theme = localStorage_get(pref('theme'), '');
   if (theme) document.documentElement.setAttribute('data-theme', theme);
 
   await store.init();
@@ -2699,4 +2829,7 @@ main().catch((err) => {
     + 'Der Kalender konnte nicht geladen werden. Details in der Browser-Konsole.</p>';
 });
 
-export { store, ui };
+/** Fuer Pruefungen und die Konsole: was die letzte Uebernahme gemeldet hat. */
+const uebernahmeInfo = () => uebernahmeStand;
+
+export { store, ui, uebernahmeInfo, uebernahmeJetzt };

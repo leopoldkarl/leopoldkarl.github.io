@@ -15,7 +15,7 @@
 //   GET  /health -> 200 { ok: true }
 //
 // Namensraeume: dieselben Endpunkte gibt es zusaetzlich unter /s/<name>/…
-// (z. B. /s/projekte/state, /s/finanzen/state) — je Namensraum eine eigene Zeile, eigene Version,
+// (z. B. /s/projekte/state, /s/finanzen/state, /s/sophia/state) — je Namensraum eine eigene Zeile, eigene Version,
 // eigenes Chiffrat. Die Pfade ohne Praefix bleiben der Kalender (Zeile
 // 'default'). Bewusst ein Pfad und kein Query-Parameter: ein aelterer Worker
 // ohne diese Stelle antwortet auf /s/… mit 404, statt einen fremden Block
@@ -29,7 +29,7 @@
 const ROW_ID = 'default';
 // Erlaubte Namensraeume. Eine feste Liste statt eines Musters: mit einem
 // abgegriffenen Token soll niemand beliebig viele Zeilen anlegen koennen.
-const SPACES = new Set(['projekte', 'finanzen', 'training']);
+const SPACES = new Set(['projekte', 'finanzen', 'training', 'sophia']);
 const MAX_BLOB_BYTES = 1_500_000;   // D1: 2 MB je Zeile, mit Sicherheitsabstand
 
 const ALLOWED_ORIGINS = [
@@ -70,12 +70,20 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 
-function authorized(request, env) {
-  const expected = env.API_TOKEN;
-  if (!expected) return false;                 // ohne gesetztes Geheimnis: alles zu
+/**
+ * Zwei Schluessel:
+ *   API_TOKEN     Leo — alle Zeilen.
+ *   SOPHIA_TOKEN  Sophia — nur der gemeinsame Kalender (/s/sophia). Damit kann
+ *                 ihr Geraet Leos uebrige Bloecke weder lesen (die waeren ohnehin
+ *                 verschluesselt) noch ueberschreiben oder loeschen.
+ */
+function authorized(request, env, rowId) {
   const header = request.headers.get('Authorization') || '';
   const m = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return !!m && safeEqual(m[1], expected);
+  if (!m) return false;
+  if (env.API_TOKEN && safeEqual(m[1], env.API_TOKEN)) return true;   // ohne gesetztes Geheimnis: zu
+  if (rowId === 'sophia' && env.SOPHIA_TOKEN && safeEqual(m[1], env.SOPHIA_TOKEN)) return true;
+  return false;
 }
 
 /** Pfad -> { rowId, endpoint } oder null. */
@@ -105,7 +113,7 @@ export default {
     if (url.pathname === '/health') return json(request, 200, { ok: true });
     const r = route(url.pathname);
     if (!r) return json(request, 404, { error: 'Unbekannter Pfad.' });
-    if (!authorized(request, env)) return json(request, 401, { error: 'Nicht angemeldet.' });
+    if (!authorized(request, env, r.rowId)) return json(request, 401, { error: 'Nicht angemeldet.' });
 
     // Nachsehen, ob sich etwas geaendert hat, ohne den ganzen Block zu holen:
     // spart auf dem Handy Datenvolumen und spart das Entschluesseln.

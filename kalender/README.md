@@ -14,6 +14,9 @@ Acht Seiten unter `/kalender/`, in dieser Reihenfolge und mit diesen Kürzeln:
 (Bis November 2026 hieß die Tagesplanung „TP"; das Kürzel gehört jetzt dem
 Trainingsplan. Die URL-Fragmente `#tagesplanung` usw. sind unverändert.)
 
+Dazu der gemeinsame Kalender mit Sophia unter `/kalender-mit-sophia/` — nur
+die Seite K, mit Leos Terminen; siehe „Gemeinsamer Kalender mit Sophia".
+
 Umschalten über die Reiter, über `1`…`8`, oder mit `Strg+A` (vorwärts) und
 `Strg+⇧+A` (rückwärts). Die Seite steht im URL-Fragment (`#wochenplanung`
 usw.), ist also lesezeichenfähig und übersteht ein Neuladen; zuletzt
@@ -84,6 +87,9 @@ Voraussetzung, nicht zur Option.
     js/crypto.js      AES-GCM + PBKDF2, Verschlüsselung im Browser
     js/keystore.js    abgeleiteter Schlüssel in IndexedDB
     js/sync.js        Abgleich mit dem Worker, Konfliktregel
+    js/modus.js       eigener oder gemeinsamer Kalender (data-modus)
+    js/sophia.js      Übernahme von Leos Terminen in den gemeinsamen Kalender
+    js/zusammenfuehren.js  Drei-Wege-Abgleich für den gemeinsamen Kalender
     worker/           Cloudflare Worker + D1 (Datenschnittstelle)
     js/app.js         Controller: Seitenwechsel, Navigation, Dialoge
     tests/            Prüfungen (node tests/run.mjs), siehe unten
@@ -150,7 +156,8 @@ liest — Cloudflare, jemand mit dem API-Token — sieht Chiffrat.
 Schnittstelle: `GET /version` (billiger Blick), `GET /state`, `PUT /state`,
 `GET /health`.
 Dieselben Endpunkte gibt es zusätzlich unter `/s/<name>/…` für weitere
-Seiten mit eigenem Block (derzeit nur `projekte`, feste Liste `SPACES`);
+Seiten mit eigenem Block (`projekte`, `finanzen`, `training`, `sophia`;
+feste Liste `SPACES`);
 jeder Namensraum ist eine eigene D1-Zeile mit eigener Version. Ein älterer
 Worker ohne diese Stelle antwortet dort mit 404. Anmeldung mit `Authorization: Bearer <Token>`, zeitkonstant
 verglichen; das Token liegt als Cloudflare-Secret, nicht im Repo.
@@ -183,6 +190,74 @@ Grenzen, die man kennen sollte:
 - **Freigrenzen** (Stand September 2026): Worker 100 000 Anfragen/Tag, D1
   100 000 geschriebene Zeilen/Tag, 5 GB; eine D1-Zeile darf 2 MB groß sein,
   der Worker lehnt Blöcke über 1,5 MB mit `413` ab.
+
+Eine Änderung, die kommt, während ein Upload unterwegs ist, wird danach noch
+hochgeladen. (Bis Dezember 2026 galt sie als erledigt und blieb liegen, bis
+zufällig die nächste Änderung kam — `tests/unit/sync.mjs`.)
+
+## Gemeinsamer Kalender mit Sophia (/kalender-mit-sophia)
+
+Dieselbe Seite wie K, für Leo und Sophia gemeinsam. Beide tragen ein; Leos
+Termine aus /kalender kommen dazu, in eine Richtung.
+
+**Eine Seite, zwei Modi.** `/kalender-mit-sophia/index.html` wird aus
+`/kalender/index.html` erzeugt (`node kalender/tests/sophia-seite-erzeugen.mjs`)
+und unterscheidet sich nur in `<html data-modus="sophia">` und im Titel; ein
+Test hält beide gleich. Der Code ist derselbe; `js/modus.js` liest den Modus
+und legt fest, was sich unterscheidet:
+
+- eigener Speicher `sophia.v1`, eigene Ansichts-Einstellungen `sophia.*`,
+- eigener Block auf dem Server (`/s/sophia`), eigene Passphrase, eigener
+  Schlüssel in IndexedDB (`sophia`) — beide Kalender können im selben Browser
+  nebeneinander eingerichtet sein,
+- nur die Seite K; keine Reiter, keine Aufgaben-Leiste (Aufgaben sind Leos).
+
+**Zugang.** Leo meldet sich mit `API_TOKEN` an (gilt für alle Blöcke), Sophia
+mit `SOPHIA_TOKEN`, das der Worker **nur** für `/s/sophia` annimmt: ihr Gerät
+kann Leos übrige Blöcke weder lesen noch überschreiben. Einrichten:
+
+    cd kalender/worker
+    npx wrangler secret put SOPHIA_TOKEN     # 32 Zufallsbytes, siehe wrangler.toml
+    npx wrangler deploy
+
+**Übernahme von Leos Terminen** (`js/sophia.js`). Läuft nur auf Geräten, auf
+denen sie im Abgleich-Dialog eingeschaltet ist („Auf diesem Gerät meine
+Termine aus /kalender übernehmen") — also auf Leos Geräten. Übernommen wird
+alles außer Geburtstagen (Kategorie `geburtstag`, Geburtsjahr oder Kontakt-ID),
+als **bearbeitbare Kopien** mit fester ID `leo-<id>`:
+
+- neu in /kalender → Kopie; in /kalender geändert → Kopie wird
+  überschrieben, auch wenn sie im gemeinsamen Kalender bearbeitet war;
+- unverändert in /kalender → Bearbeitungen im gemeinsamen Kalender bleiben;
+- in /kalender gelöscht → Kopie weg;
+- im gemeinsamen Kalender gelöscht → bleibt weg, bis der Termin in /kalender
+  wieder geändert wird.
+
+„Geändert" heißt: der Fingerabdruck der übernommenen Felder (Titel, Zeiten,
+Ganztags, Kategorie, Notiz, Wiederholung, Ausnahmen) weicht von dem bei der
+letzten Übernahme ab. Quelle ist Leos neuester Stand: vom Server, wenn Leos
+eigener Abgleich auf dem Gerät eingerichtet und entsperrt ist, sonst der
+Speicher dieses Browsers. Jede Übernahme notiert die Version dieses Standes;
+ein Gerät mit älterem Stand übernimmt nichts, damit ein lange nicht geöffneter
+Laptop keine neueren Änderungen mit alten überschreibt. Ein leerer /kalender
+neben vorhandenen Kopien wird nicht als „alles gelöscht" gelesen. Ausgelöst
+wird die Übernahme beim Öffnen (nach dem ersten Abgleich), bei jedem fremden
+Stand vom Server, bei Änderungen in /kalender in einem anderen Tab, bei
+Rückkehr ins Fenster und alle fünf Minuten.
+
+**Konflikte.** Hier schreiben zwei Personen (und Leos Geräte bei jeder
+Übernahme), „der Server gewinnt" würde regelmäßig einen Eintrag der anderen
+Seite verschlucken. Deshalb vereint der gemeinsame Kalender bei einem
+Konflikt und beim Holen mit noch nicht hochgeladenen eigenen Änderungen
+**je Termin** (`js/zusammenfuehren.js`): Grundlage ist der zuletzt mit dem
+Server geteilte Stand (`sophia.syncbasis`). Nur wer denselben Termin auf zwei
+Geräten gleichzeitig ändert, verliert eine Fassung (die des Servers gilt, die
+eigene landet als Sicherung im Browser). Der eigene Kalender bleibt bei der
+alten Regel.
+
+Bekannte Grenze: wird im gemeinsamen Kalender ein einzelner Termin aus einer
+übernommenen Serie herausgelöst und ändert Leo später die Serie, steht dieser
+Termin danach doppelt da (die Serie kommt mit Leos Ausnahmen zurück).
 
 ## Die Naht für später
 
@@ -612,7 +687,13 @@ Scrollposition der Wochenplanung), `unit/ss.mjs` und `browser/ss.mjs`
 (Stundeneingabe, Aufräumen leerer Felder, Import, Platzhalter, Speichern
 beim Tippen, Neuladen direkt nach dem Tippen, Summen, Wochenraster,
 Tastenkürzel), `browser/ss-schrift.mjs` (Feldhöhe bei spät eintreffender
-Webschrift und in niedrigen Fenstern, mit und ohne `field-sizing`). Die Trainings-Ist-Prüfungen benutzen eine
+Webschrift und in niedrigen Fenstern, mit und ohne `field-sizing`),
+`unit/sophia.mjs`, `unit/zusammenfuehren.mjs`, `unit/sync.mjs`,
+`unit/worker.mjs`, `unit/sophia-seite.mjs` und `browser/sophia.mjs`
+(gemeinsamer Kalender: Übernahmeregeln, Drei-Wege-Abgleich, Upload während
+laufender Anfrage, `SOPHIA_TOKEN` nur für `/s/sophia`, erzeugte Seite;
+im Browser drei Geräte — Leos Laptop, Leos Handy, Sophia — gegen den echten
+Worker-Code mit D1-Attrappe). Die Trainings-Ist-Prüfungen benutzen eine
 Attrappe statt echter Daten (`setImporter`); entschlüsselt wird in keiner
 Prüfung. Gegenproben: ohne den `storage`-Empfänger und mit dem alten Datenpfad
 in `source.js` schlagen die zugehörigen Prüfungen fehl.

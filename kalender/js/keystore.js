@@ -13,6 +13,7 @@
 const DB_NAME = 'kalender';
 const DB_VERSION = 1;
 const STORE = 'keys';
+// 'main' ist der eigene Kalender, 'sophia' der gemeinsame (siehe sync.js PROFILE).
 const ID = 'main';
 
 function open() {
@@ -39,24 +40,24 @@ function tx(db, mode, fn) {
 }
 
 /** @param {CryptoKey} key @param {Uint8Array} salt */
-export async function saveKey(key, salt, iterations) {
+export async function saveKey(key, salt, iterations, id = ID) {
   const db = await open();
   try {
-    await tx(db, 'readwrite', (s) => s.put({ key, salt, iterations }, ID));
+    await tx(db, 'readwrite', (s) => s.put({ key, salt, iterations }, id));
   } finally { db.close(); }
 }
 
 /** @returns {Promise<{key: CryptoKey, salt: Uint8Array, iterations: number}|null>} */
-export async function loadKey() {
+export async function loadKey(id = ID) {
   let db;
   try { db = await open(); } catch { return null; }
   try {
-    const got = await tx(db, 'readonly', (s) => s.get(ID));
+    const got = await tx(db, 'readonly', (s) => s.get(id));
     return got || null;
   } catch { return null; } finally { db.close(); }
 }
 
-export async function clearKey() {
+export async function clearKey(id = ID) {
   const db = await open();
-  try { await tx(db, 'readwrite', (s) => s.delete(ID)); } finally { db.close(); }
+  try { await tx(db, 'readwrite', (s) => s.delete(id)); } finally { db.close(); }
 }

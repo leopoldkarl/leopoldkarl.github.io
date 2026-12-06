@@ -1202,3 +1202,18 @@ kbd {
 @supports (field-sizing: content) {
   .ss-box textarea.ss-text, .pl textarea.pl-title.pl-wrap { field-sizing: content; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Gemeinsamer Kalender mit Sophia (/kalender-mit-sophia)              */
+/* Dieselbe Seite, <html data-modus="sophia">: nur K, keine Aufgaben   */
+/* (die sind Leos), statt der Reiter der Name des Kalenders.           */
+/* ------------------------------------------------------------------ */
+
+.modus-name { display: none; }
+html[data-modus="sophia"] .modus-name {
+  display: inline-flex; align-items: center;
+  font-family: var(--font-serif); font-weight: 700; font-size: 1rem;
+  padding: 0 0.3rem; white-space: nowrap;
+}
+html[data-modus="sophia"] nav.pages,
+html[data-modus="sophia"] #panel-tasks { display: none !important; }

@@ -22,39 +22,60 @@ import {
 
 const PUSH_DEBOUNCE = 1500;      // ms nach der letzten Aenderung
 const POLL_INTERVAL = 90000;     // ms; 960 Abrufe/Tag, Freigrenze 100 000
-const CONFLICT_PREFIX = 'kalender.conflict.';
 const MAX_CONFLICT_COPIES = 3;
-const META_KEY = 'kalender.syncmeta';
-export const CONFIG_KEY = 'kalender.sync';
+
+/**
+ * Wo ein Abgleich seine Einstellungen ablegt und welchen Block er auf dem
+ * Server meint. Der eigene Kalender ist `KALENDER` (die Zeile ohne Praefix,
+ * Schluessel wie bisher); der gemeinsame Kalender mit Sophia hat einen eigenen
+ * Block (/s/sophia), eigene Passphrase und eigene Schluessel im Speicher —
+ * beide koennen im selben Browser nebeneinander eingerichtet sein.
+ */
+export const PROFILE = {
+  kalender: {
+    configKey: 'kalender.sync', metaKey: 'kalender.syncmeta',
+    conflictPrefix: 'kalender.conflict.', keyId: 'main', pfad: '',
+  },
+  sophia: {
+    configKey: 'sophia.sync', metaKey: 'sophia.syncmeta',
+    conflictPrefix: 'sophia.conflict.', keyId: 'sophia', pfad: '/s/sophia',
+    // Letzter mit dem Server geteilter Stand, Grundlage des Zusammenfuehrens
+    // (siehe zusammenfuehren.js). Nur hier: im gemeinsamen Kalender schreiben
+    // zwei Personen, im eigenen gilt weiter „der Server gewinnt".
+    basisKey: 'sophia.syncbasis',
+  },
+};
+const STANDARD = PROFILE.kalender;
+export const CONFIG_KEY = STANDARD.configKey;
 
 /* ------------------------------------------------------------------ */
 /* Konfiguration                                                       */
 /* ------------------------------------------------------------------ */
 
-export function loadConfig() {
+export function loadConfig(profil = STANDARD) {
   try {
-    const raw = localStorage.getItem(CONFIG_KEY);
+    const raw = localStorage.getItem(profil.configKey);
     if (!raw) return null;
     const c = JSON.parse(raw);
     return (c && c.url && c.token) ? c : null;
   } catch { return null; }
 }
 
-export function saveConfig(config) {
+export function saveConfig(config, profil = STANDARD) {
   try {
-    if (!config) localStorage.removeItem(CONFIG_KEY);
-    else localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    if (!config) localStorage.removeItem(profil.configKey);
+    else localStorage.setItem(profil.configKey, JSON.stringify(config));
     return true;
   } catch { return false; }
 }
 
-function loadMeta() {
-  try { return JSON.parse(localStorage.getItem(META_KEY)) || { version: 0, updatedAt: null }; }
+export function loadMeta(profil = STANDARD) {
+  try { return JSON.parse(localStorage.getItem(profil.metaKey)) || { version: 0, updatedAt: null }; }
   catch { return { version: 0, updatedAt: null }; }
 }
 
-function saveMeta(meta) {
-  try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* egal */ }
+function saveMeta(meta, profil = STANDARD) {
+  try { localStorage.setItem(profil.metaKey, JSON.stringify(meta)); } catch { /* egal */ }
 }
 
 /**
@@ -73,18 +94,18 @@ function allKeys() {
 }
 
 /** Die verlierende Fassung eines Konflikts aufheben, damit nichts verschwindet. */
-export function keepConflictCopy(state) {
+export function keepConflictCopy(state, profil = STANDARD) {
   try {
-    const key = `${CONFLICT_PREFIX}${new Date().toISOString()}`;
+    const key = `${profil.conflictPrefix}${new Date().toISOString()}`;
     localStorage.setItem(key, JSON.stringify(state));
-    const keys = allKeys().filter((k) => k.startsWith(CONFLICT_PREFIX)).sort();
+    const keys = allKeys().filter((k) => k.startsWith(profil.conflictPrefix)).sort();
     while (keys.length > MAX_CONFLICT_COPIES) localStorage.removeItem(keys.shift());
     return key;
   } catch { return null; }
 }
 
-export function conflictCopies() {
-  try { return allKeys().filter((k) => k.startsWith(CONFLICT_PREFIX)).sort(); }
+export function conflictCopies(profil = STANDARD) {
+  try { return allKeys().filter((k) => k.startsWith(profil.conflictPrefix)).sort(); }
   catch { return []; }
 }
 
@@ -105,9 +126,9 @@ export function conflictCopies() {
  * @returns {Promise<{key: CryptoKey, salt: Uint8Array, iterations: number,
  *                    version: number, remoteState: object|null}>}
  */
-export async function establishKey(config, passphrase, fetchImpl) {
+export async function establishKey(config, passphrase, fetchImpl, profil = STANDARD) {
   const f = fetchImpl || ((...a) => globalThis.fetch(...a));
-  const url = `${String(config.url).replace(/\/+$/, '')}/state`;
+  const url = `${String(config.url).replace(/\/+$/, '')}${profil.pfad}/state`;
   const res = await f(url, { headers: { Authorization: `Bearer ${config.token}` } });
   if (res.status === 401) throw new Error('Das Token wird abgelehnt.');
   if (!res.ok) throw new Error(`Server antwortet ${res.status}.`);
@@ -143,16 +164,25 @@ export class SyncClient {
    * @param {(state: object) => void} o.onRemoteState  Uebernahme eines fremden Standes
    * @param {(status: object) => void} o.onStatus
    * @param {typeof fetch} [o.fetchImpl]
+   * @param {object} [o.profil]  PROFILE.kalender (Vorgabe) oder PROFILE.sophia
+   * @param {(basis, lokal, fern) => {state: object, konflikte: number}} [o.zusammenfuehren]
+   *        Statt „der Server gewinnt": beide Staende vereinen (gemeinsamer Kalender).
    */
-  constructor({ store, getKey, onRemoteState, onStatus, fetchImpl }) {
+  constructor({ store, getKey, onRemoteState, onStatus, fetchImpl, profil = STANDARD, zusammenfuehren = null }) {
+    this.profil = profil;
+    this.zusammenfuehren = zusammenfuehren && profil.basisKey ? zusammenfuehren : null;
+    this._basis = null;
+    if (this.zusammenfuehren) {
+      try { this._basis = JSON.parse(localStorage.getItem(profil.basisKey)); } catch { this._basis = null; }
+    }
     this.store = store;
     this.getKey = getKey;
     this.onRemoteState = onRemoteState;
     this.onStatus = onStatus || (() => {});
     this.fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
 
-    this.config = loadConfig();
-    this.meta = loadMeta();
+    this.config = loadConfig(profil);
+    this.meta = loadMeta(profil);
     this.state = 'aus';            // aus | gesperrt | ok | offline | konflikt | fehler
     this.detail = '';
     this.applyingRemote = false;
@@ -161,6 +191,10 @@ export class SyncClient {
     this._unsubscribe = null;
     this._busy = null;             // laufende Anfrage, damit sich nichts ueberholt
     this.pendingPush = false;
+    // Zaehlt jede lokale Aenderung. Ein Hochladen merkt sich den Stand, mit
+    // dem es losgeschickt wurde; kam waehrenddessen eine weitere Aenderung
+    // dazu, ist danach noch etwas offen — siehe _push.
+    this._rev = 0;
   }
 
   get enabled() { return !!this.config; }
@@ -172,7 +206,7 @@ export class SyncClient {
   }
 
   async _request(path, init = {}) {
-    const url = `${this.config.url.replace(/\/+$/, '')}${path}`;
+    const url = `${this.config.url.replace(/\/+$/, '')}${this.profil.pfad}${path}`;
     const res = await this.fetch(url, {
       ...init,
       headers: {
@@ -207,6 +241,7 @@ export class SyncClient {
 
   schedulePush() {
     this.pendingPush = true;
+    this._rev += 1;
     clearTimeout(this._pushTimer);
     this._pushTimer = setTimeout(() => { this.push(); }, PUSH_DEBOUNCE);
   }
@@ -258,6 +293,15 @@ export class SyncClient {
       if (!res.ok) { this._emit('fehler', `Server antwortet ${res.status}.`); return false; }
       const body = await res.json();
       const remote = await decryptState(key.key, body.blob);
+      // Eigenes noch nicht hochgeladen? Im gemeinsamen Kalender vereinen,
+      // statt es mit dem fremden Stand zu ueberschreiben.
+      if (this.zusammenfuehren && this.pendingPush) {
+        const k = this._vereine(remote, body);
+        this._emit(k ? 'konflikt' : 'ok', k
+          ? 'Derselbe Termin wurde auf zwei Geräten geändert; die Fassung des Servers gilt, deine liegt als Sicherung im Browser.'
+          : '');
+        return true;
+      }
       this._adopt(remote, body);
       this._emit('ok');
       return true;
@@ -269,9 +313,38 @@ export class SyncClient {
 
   _adopt(remoteState, body) {
     this.meta = { version: body.version, updatedAt: body.updatedAt };
-    saveMeta(this.meta);
+    saveMeta(this.meta, this.profil);
     this.applyingRemote = true;
     try { this.onRemoteState(remoteState); } finally { this.applyingRemote = false; }
+    this._setBasis(remoteState);
+  }
+
+  _setBasis(state) {
+    if (!this.zusammenfuehren) return;
+    this._basis = JSON.parse(JSON.stringify(state));
+    try { localStorage.setItem(this.profil.basisKey, JSON.stringify(this._basis)); } catch { /* egal */ }
+  }
+
+  /**
+   * Fremden Stand mit dem eigenen vereinen statt ihn zu ersetzen: lokal den
+   * vereinten Stand uebernehmen, als Basis den des Servers merken und den
+   * vereinten gleich wieder hochladen.
+   * @returns {number} Zahl der echten Konflikte (beide Seiten am selben Eintrag)
+   */
+  _vereine(remoteState, body) {
+    const lokal = JSON.parse(JSON.stringify(this.store.state));
+    const r = this.zusammenfuehren(this._basis, lokal, remoteState);
+    if (r.konflikte) keepConflictCopy(lokal, this.profil);
+    this.meta = { version: body.version, updatedAt: body.updatedAt };
+    saveMeta(this.meta, this.profil);
+    this.applyingRemote = true;
+    try { this.onRemoteState(r.state); } finally { this.applyingRemote = false; }
+    this._setBasis(remoteState);
+    this.pendingPush = true;
+    this._rev += 1;
+    clearTimeout(this._pushTimer);
+    this._pushTimer = setTimeout(() => { this.push(); }, 50);
+    return r.konflikte;
   }
 
   /* ---- Schieben ---- */
@@ -279,7 +352,13 @@ export class SyncClient {
   async push({ force = false } = {}) {
     if (!this.config) return false;
     if (!force && !this.pendingPush) return false;
-    if (this._busy) { this.schedulePush(); return false; }
+    if (this._busy) {
+      // Spaeter noch einmal — ohne `_rev` zu erhoehen: das ist keine neue
+      // Aenderung, sonst folgte jedem Zusammenstoss ein leerer Upload.
+      clearTimeout(this._pushTimer);
+      this._pushTimer = setTimeout(() => { this.push(); }, PUSH_DEBOUNCE);
+      return false;
+    }
     this._busy = this._push().finally(() => { this._busy = null; });
     return this._busy;
   }
@@ -289,6 +368,7 @@ export class SyncClient {
     if (!key) { this._emit('gesperrt'); return false; }
 
     clearTimeout(this._pushTimer);
+    const rev = this._rev;
     const snapshot = JSON.parse(JSON.stringify(this.store.state));
     let blob;
     try {
@@ -313,7 +393,19 @@ export class SyncClient {
 
     if (res.status === 409) {
       const body = await res.json();
-      const backup = keepConflictCopy(snapshot);
+      if (this.zusammenfuehren) {
+        try {
+          const remote = await decryptState(key.key, body.blob);
+          const k = this._vereine(remote, body);
+          this._emit(k ? 'konflikt' : 'ok', k
+            ? 'Derselbe Termin wurde auf zwei Geräten geändert; die Fassung des Servers gilt, deine liegt als Sicherung im Browser.'
+            : '');
+        } catch (err) {
+          this._emit('fehler', this._explain(err));
+        }
+        return false;
+      }
+      const backup = keepConflictCopy(snapshot, this.profil);
       try {
         const remote = await decryptState(key.key, body.blob);
         this._adopt(remote, body);
@@ -331,8 +423,18 @@ export class SyncClient {
 
     const body = await res.json();
     this.meta = { version: body.version, updatedAt: body.updatedAt };
-    saveMeta(this.meta);
-    this.pendingPush = false;
+    saveMeta(this.meta, this.profil);
+    this._setBasis(snapshot);
+    // Nur erledigt, wenn seit dem Losschicken nichts dazukam. Frueher stand
+    // hier ein schlichtes `pendingPush = false`: eine Aenderung waehrend der
+    // laufenden Anfrage galt damit als hochgeladen, ihr Zeitgeber fand nichts
+    // mehr zu tun, und sie blieb liegen, bis zufaellig die naechste kam.
+    if (this._rev === rev) {
+      this.pendingPush = false;
+    } else {
+      clearTimeout(this._pushTimer);
+      this._pushTimer = setTimeout(() => { this.push(); }, PUSH_DEBOUNCE);
+    }
     this._emit('ok');
     return true;
   }
@@ -368,20 +470,47 @@ export class SyncClient {
   reconfigure(config) {
     this.stop();
     this.config = config;
-    saveConfig(config);
-    if (!config) { this.meta = { version: 0, updatedAt: null }; saveMeta(this.meta); this._emit('aus'); return; }
+    saveConfig(config, this.profil);
+    if (!config) {
+      this.meta = { version: 0, updatedAt: null };
+      saveMeta(this.meta, this.profil);
+      this._basis = null;
+      if (this.profil.basisKey) { try { localStorage.removeItem(this.profil.basisKey); } catch { /* egal */ } }
+      this._emit('aus');
+      return;
+    }
     this.start();
   }
 
   /** Den Stand setzen, auf dem dieses Geraet aufsetzt (beim Einrichten). */
+  /** Beim Einrichten: den vom Server uebernommenen Stand als gemeinsame Basis merken. */
+  merkeBasis(state) { this._setBasis(state); }
+
   setVersion(version, updatedAt = null) {
     this.meta = { version: Number(version) || 0, updatedAt };
-    saveMeta(this.meta);
+    saveMeta(this.meta, this.profil);
   }
 
   /** Version zuruecksetzen, damit der naechste Abgleich alles neu holt. */
   forgetVersion() {
     this.meta = { version: 0, updatedAt: null };
-    saveMeta(this.meta);
+    saveMeta(this.meta, this.profil);
   }
+}
+
+/**
+ * Einen Block nur lesen und entschluesseln, ohne einen Client aufzusetzen und
+ * ohne irgendetwas zu schreiben. Gebraucht vom gemeinsamen Kalender, um auf
+ * Leos Geraeten dessen eigenen, neuesten Stand als Quelle zu nehmen.
+ *
+ * @returns {Promise<{version: number, state: object|null}>}
+ */
+export async function leseStand(config, key, profil = STANDARD, fetchImpl) {
+  const f = fetchImpl || ((...a) => globalThis.fetch(...a));
+  const url = `${String(config.url).replace(/\/+$/, '')}${profil.pfad}/state`;
+  const res = await f(url, { headers: { Authorization: `Bearer ${config.token}` } });
+  if (!res.ok) throw new Error(`Server antwortet ${res.status}.`);
+  const body = await res.json();
+  if (!body.blob) return { version: 0, state: null };
+  return { version: body.version, state: await decryptState(key.key, body.blob) };
 }
