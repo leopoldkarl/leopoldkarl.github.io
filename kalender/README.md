@@ -204,15 +204,23 @@ Termine aus /kalender kommen dazu, in eine Richtung.
 
 **Eine Seite, zwei Modi.** `/kalender-mit-sophia/index.html` wird aus
 `/kalender/index.html` erzeugt (`node kalender/tests/sophia-seite-erzeugen.mjs`)
-und unterscheidet sich nur in `<html data-modus="sophia">` und im Titel; ein
-Test hält beide gleich. Der Code ist derselbe; `js/modus.js` liest den Modus
-und legt fest, was sich unterscheidet:
+und unterscheidet sich in `<html data-modus="sophia">`, im Titel, in der
+fehlenden Reiterleiste und darin, dass Module und Stylesheet mit einem
+Inhalts-Fingerabdruck geladen werden (`?v=…`, Module über eine Import-Map).
+Letzteres, weil GitHub Pages Dateien zehn Minuten ungeprüft im Browser
+liegen lässt: direkt nach einer Änderung lief sonst die neue Seite mit dem
+alten `app.js`, das den Modus nicht kennt — mit allen Reitern und Leos
+eigenem Kalender. Ein Test prüft, dass die Seite aktuell ist; nach jeder
+Änderung an `/kalender/js/`, `kalender.css` oder `index.html` also neu
+erzeugen. Der Code ist derselbe; `js/modus.js` liest den Modus und legt fest,
+was sich unterscheidet:
 
 - eigener Speicher `sophia.v1`, eigene Ansichts-Einstellungen `sophia.*`,
 - eigener Block auf dem Server (`/s/sophia`), eigene Passphrase, eigener
   Schlüssel in IndexedDB (`sophia`) — beide Kalender können im selben Browser
   nebeneinander eingerichtet sein,
 - nur die Seite K; keine Reiter, keine Aufgaben-Leiste (Aufgaben sind Leos).
+  Auch Ziffern, `Strg+A` und eine Adresse wie `#aufgaben` führen immer zu K.
 
 **Zugang.** Leo meldet sich mit `API_TOKEN` an (gilt für alle Blöcke), Sophia
 mit `SOPHIA_TOKEN`, das der Worker **nur** für `/s/sophia` annimmt: ihr Gerät

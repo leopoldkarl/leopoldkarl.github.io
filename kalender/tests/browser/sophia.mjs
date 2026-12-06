@@ -125,13 +125,37 @@ const lS = await seite(laptop, SOPHIA);
 await check('Gemeinsamer Kalender: nur K, Name statt Reiter, keine Aufgaben-Leiste', async () => {
   const r = await lS.evaluate(() => ({
     title: document.title,
-    nav: getComputedStyle(document.querySelector('nav.pages')).display,
+    nav: document.querySelectorAll('nav.pages, [data-page]').length,
     name: getComputedStyle(document.querySelector('.modus-name')).display,
     tasks: getComputedStyle(document.querySelector('#panel-tasks')).display,
     k: !document.querySelector('#viewport').hidden,
   }));
-  return (r.title === 'Kalender Sophia & Leo' && r.nav === 'none' && r.name !== 'none' && r.tasks === 'none' && r.k)
+  return (r.title === 'Kalender Sophia & Leo' && r.nav === 0 && r.name !== 'none' && r.tasks === 'none' && r.k)
     ? true : JSON.stringify(r);
+});
+
+await check('Kein Weg zu einer anderen Seite: Ziffern, Strg+A, Adresse mit #aufgaben', async () => {
+  const sichtbar = () => lS.evaluate(() => [...document.querySelectorAll('main.page')].filter((m) => !m.hidden).map((m) => m.dataset.pageid).join());
+  const gesehen = [];
+  for (const k of ['1', '2', '3', '4', '5', '6', '8', 'Control+a', 'Control+Shift+A']) {
+    await lS.locator('body').press(k);
+    await lS.waitForTimeout(120);
+    gesehen.push(await sichtbar());
+  }
+  await lS.evaluate(() => { location.hash = 'aufgaben'; });
+  await lS.waitForTimeout(250);
+  gesehen.push(await sichtbar());
+  await lS.evaluate(() => { location.hash = 'tagebuch'; });
+  await lS.waitForTimeout(250);
+  gesehen.push(await sichtbar());
+  return gesehen.every((x) => x === 'kalender') ? true : gesehen.join(' | ');
+});
+
+await check('Module und Stylesheet kommen mit Fingerabdruck (kein veraltetes app.js aus dem Cache)', async () => {
+  const urls = await lS.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name)
+    .filter((u) => /\/kalender\/(js\/[a-z]+\.js|kalender\.css)/.test(u)));
+  const ohne = urls.filter((u) => !/\?v=[0-9a-f]{10}$/.test(u));
+  return (urls.length >= 10 && !ohne.length) ? true : `ohne Fingerabdruck: ${ohne.join(', ')} (von ${urls.length})`;
 });
 
 await check('Ohne eingeschaltete Übernahme: leer, Leos Termine bleiben draußen', async () => {

@@ -1,7 +1,7 @@
 <!doctype html>
-<!-- Erzeugt aus /kalender/index.html: dieselbe Seite, nur data-modus="sophia"
-     und der Titel weichen ab. Nicht von Hand aendern — tests/unit/sophia-seite.mjs
-     prueft, dass beide gleich bleiben; neu erzeugen mit
+<!-- Erzeugt aus /kalender/index.html: dieselbe Seite im Modus „sophia"
+     (Kalender Sophia & Leo). Nicht von Hand aendern — tests/unit/sophia-seite.mjs
+     prueft, dass sie aktuell ist; neu erzeugen mit
      node kalender/tests/sophia-seite-erzeugen.mjs -->
 <html lang="de" data-modus="sophia">
 <head>
@@ -19,7 +19,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/kalender/kalender.css" />
+  <link rel="stylesheet" href="/kalender/kalender.css?v=55fbb43c83" />
+  <style>
+    /* Unabhaengig von kalender.css: nur K, keine Aufgaben-Leiste, der Name statt der Reiter. */
+    nav.pages, #panel-tasks { display: none !important; }
+    .modus-name { display: inline-flex !important; align-items: center; font-weight: 700; padding: 0 0.3rem; white-space: nowrap; }
+  </style>
 </head>
 <body>
 <div class="app">
@@ -29,16 +34,6 @@
   </div>
 
   <header class="topbar">
-    <nav class="segmented pages" role="tablist" aria-label="Seite">
-      <button data-page="aufgaben" role="tab" aria-selected="true" title="Aufgaben">A</button>
-      <button data-page="tagesplanung" role="tab" aria-selected="false" title="Tagesplanung">TA</button>
-      <button data-page="wochenplanung" role="tab" aria-selected="false" title="Wochenplanung">WP</button>
-      <button data-page="matheplan" role="tab" aria-selected="false" title="Matheplan">MP</button>
-      <button data-page="trainingsplan" role="tab" aria-selected="false" title="Trainingsplan">TP</button>
-      <button data-page="tagebuch" role="tab" aria-selected="false" title="Tagebuch">TB</button>
-      <button data-page="kalender" role="tab" aria-selected="false" title="Kalender">K</button>
-      <button data-page="ss" role="tab" aria-selected="false" title="Simple and Stupid">SS</button>
-    </nav>
     <!-- Statt der Reiter: nur im gemeinsamen Kalender sichtbar (kalender.css). -->
     <span class="modus-name">Kalender Sophia &amp; Leo</span>
 
@@ -409,6 +404,35 @@
   </form>
 </dialog>
 
-<script type="module" src="/kalender/js/app.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "/kalender/js/app.js": "/kalender/js/app.js?v=cbdedf9fa6",
+    "/kalender/js/contacts.js": "/kalender/js/contacts.js?v=f6c15c9a2c",
+    "/kalender/js/crypto.js": "/kalender/js/crypto.js?v=047a8811bf",
+    "/kalender/js/dates.js": "/kalender/js/dates.js?v=f7c5c85e8e",
+    "/kalender/js/dragscroll.js": "/kalender/js/dragscroll.js?v=e15dbf1510",
+    "/kalender/js/ics.js": "/kalender/js/ics.js?v=cd5ae8429b",
+    "/kalender/js/journal.js": "/kalender/js/journal.js?v=898ef51aae",
+    "/kalender/js/keystore.js": "/kalender/js/keystore.js?v=999fed9d4d",
+    "/kalender/js/matheplan.js": "/kalender/js/matheplan.js?v=141f6a02f9",
+    "/kalender/js/modus.js": "/kalender/js/modus.js?v=06e7e0bda7",
+    "/kalender/js/plan.js": "/kalender/js/plan.js?v=b014b90acb",
+    "/kalender/js/projektquelle.js": "/kalender/js/projektquelle.js?v=8f76238853",
+    "/kalender/js/recurrence.js": "/kalender/js/recurrence.js?v=45e9148c39",
+    "/kalender/js/sophia.js": "/kalender/js/sophia.js?v=416aad4351",
+    "/kalender/js/ss.js": "/kalender/js/ss.js?v=0efa65a461",
+    "/kalender/js/store.js": "/kalender/js/store.js?v=01cb049113",
+    "/kalender/js/sync.js": "/kalender/js/sync.js?v=cd98c44b3c",
+    "/kalender/js/tasks.js": "/kalender/js/tasks.js?v=b3a5203d9f",
+    "/kalender/js/tooltip.js": "/kalender/js/tooltip.js?v=5132379371",
+    "/kalender/js/trainingquelle.js": "/kalender/js/trainingquelle.js?v=3a3e5e92a7",
+    "/kalender/js/trainingsplan.js": "/kalender/js/trainingsplan.js?v=0f7fd3c870",
+    "/kalender/js/views.js": "/kalender/js/views.js?v=4231193de0",
+    "/kalender/js/zusammenfuehren.js": "/kalender/js/zusammenfuehren.js?v=20efdfb05f"
+  }
+}
+</script>
+<script type="module" src="/kalender/js/app.js?v=cbdedf9fa6"></script>
 </body>
 </html>
