@@ -130,7 +130,7 @@ await check('Gemeinsamer Kalender: nur K, Name statt Reiter, keine Aufgaben-Leis
     tasks: getComputedStyle(document.querySelector('#panel-tasks')).display,
     k: !document.querySelector('#viewport').hidden,
   }));
-  return (r.title === 'Kalender mit Sophia' && r.nav === 'none' && r.name !== 'none' && r.tasks === 'none' && r.k)
+  return (r.title === 'Kalender Sophia & Leo' && r.nav === 'none' && r.name !== 'none' && r.tasks === 'none' && r.k)
     ? true : JSON.stringify(r);
 });
 
@@ -308,7 +308,7 @@ await check('Im gemeinsamen Kalender gelöscht: kommt nicht wieder, solange /kal
   return !t.some((x) => x.startsWith('Seminar')) ? true : t.join(', ');
 });
 
-console.log('\nFunktionsprüfungen (Kalender mit Sophia):');
+console.log('\nFunktionsprüfungen (Kalender Sophia & Leo):');
 for (const [n, r] of checks) console.log(`  ${r === 'ok' ? 'ok ' : '‼  '} ${n}${r === 'ok' ? '' : ' — ' + r}`);
 if (errors.length) { errors.forEach((e) => console.log('  ‼ ' + e)); process.exitCode = 1; }
 if (checks.some(([, r]) => r !== 'ok')) process.exitCode = 1;

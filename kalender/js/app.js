@@ -39,7 +39,7 @@ const adapter = new LocalStorageAdapter(MODUS.speicher);
 const store = new Store(adapter);
 
 // Reihenfolge der Reiter — auch die Reihenfolge fuer Strg+A und 1..5.
-// Im gemeinsamen Kalender mit Sophia gibt es nur K.
+// Im gemeinsamen Kalender Sophia & Leo gibt es nur K.
 const PAGES = MODUS.seiten || [
   'aufgaben', 'tagesplanung', 'wochenplanung', 'matheplan', 'trainingsplan', 'tagebuch', 'kalender', 'ss',
 ];
@@ -2607,7 +2607,7 @@ function bind() {
 
   /* ---- Gemeinsamer Kalender: Uebernahme aus /kalender ---- */
   if (MODUS.name === 'sophia') {
-    document.title = 'Kalender mit Sophia';
+    document.title = 'Kalender Sophia & Leo';
     $('#sync-token').placeholder = 'SOPHIA_TOKEN (Sophia) oder API_TOKEN (Leo)';
     $('#sync-import').addEventListener('change', (e) => {
       localStorage_set(UEBERNAHME_KEY, e.target.checked ? 'an' : 'aus');

@@ -14,8 +14,8 @@ Acht Seiten unter `/kalender/`, in dieser Reihenfolge und mit diesen Kürzeln:
 (Bis November 2026 hieß die Tagesplanung „TP"; das Kürzel gehört jetzt dem
 Trainingsplan. Die URL-Fragmente `#tagesplanung` usw. sind unverändert.)
 
-Dazu der gemeinsame Kalender mit Sophia unter `/kalender-mit-sophia/` — nur
-die Seite K, mit Leos Terminen; siehe „Gemeinsamer Kalender mit Sophia".
+Dazu der gemeinsame **Kalender Sophia & Leo** unter `/kalender-mit-sophia/` —
+nur die Seite K, mit Leos Terminen; siehe „Kalender Sophia & Leo".
 
 Umschalten über die Reiter, über `1`…`8`, oder mit `Strg+A` (vorwärts) und
 `Strg+⇧+A` (rückwärts). Die Seite steht im URL-Fragment (`#wochenplanung`
@@ -195,9 +195,11 @@ Eine Änderung, die kommt, während ein Upload unterwegs ist, wird danach noch
 hochgeladen. (Bis Dezember 2026 galt sie als erledigt und blieb liegen, bis
 zufällig die nächste Änderung kam — `tests/unit/sync.mjs`.)
 
-## Gemeinsamer Kalender mit Sophia (/kalender-mit-sophia)
+## Kalender Sophia & Leo (/kalender-mit-sophia)
 
-Dieselbe Seite wie K, für Leo und Sophia gemeinsam. Beide tragen ein; Leos
+Dieselbe Seite wie K, für Leo und Sophia gemeinsam; angezeigt als
+„Kalender Sophia & Leo“ (Titel und Kopfzeile), die Adresse bleibt
+`/kalender-mit-sophia`. Beide tragen ein; Leos
 Termine aus /kalender kommen dazu, in eine Richtung.
 
 **Eine Seite, zwei Modi.** `/kalender-mit-sophia/index.html` wird aus

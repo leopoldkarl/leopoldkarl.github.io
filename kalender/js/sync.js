@@ -27,7 +27,7 @@ const MAX_CONFLICT_COPIES = 3;
 /**
  * Wo ein Abgleich seine Einstellungen ablegt und welchen Block er auf dem
  * Server meint. Der eigene Kalender ist `KALENDER` (die Zeile ohne Praefix,
- * Schluessel wie bisher); der gemeinsame Kalender mit Sophia hat einen eigenen
+ * Schluessel wie bisher); der gemeinsame Kalender Sophia & Leo hat einen eigenen
  * Block (/s/sophia), eigene Passphrase und eigene Schluessel im Speicher —
  * beide koennen im selben Browser nebeneinander eingerichtet sein.
  */

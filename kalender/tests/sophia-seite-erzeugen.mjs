@@ -28,7 +28,7 @@ export function erzeuge(src) {
     return text.replace(a, b);
   };
   let out = ersetze(src, '<html lang="de">', '<html lang="de" data-modus="sophia">');
-  out = ersetze(out, '<title>Kalender</title>', '<title>Kalender mit Sophia</title>');
+  out = ersetze(out, '<title>Kalender</title>', '<title>Kalender Sophia &amp; Leo</title>');
   out = ersetze(out, '<!doctype html>\n', `<!doctype html>\n${KOPF}`);
   return out;
 }

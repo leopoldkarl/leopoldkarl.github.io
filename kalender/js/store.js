@@ -759,7 +759,7 @@ export function normalizeEvent(ev) {
     // Mathe- oder Trainingsplan stammt, die Angaben mit, die nur dort
     // dargestellt und bearbeitet werden.
     plan: normalizePlan(ev.plan),
-    // Nur im gemeinsamen Kalender mit Sophia: Kopie eines Termins aus
+    // Nur im gemeinsamen Kalender Sophia & Leo: Kopie eines Termins aus
     // /kalender, mit dessen ID und dem Fingerabdruck bei der letzten
     // Uebernahme (siehe sophia.js). Fehlt bei allen anderen Terminen.
     ...(ev.quelle && typeof ev.quelle.id === 'string' && ev.quelle.id
