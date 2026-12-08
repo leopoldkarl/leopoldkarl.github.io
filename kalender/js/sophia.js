@@ -1,7 +1,8 @@
 // sophia.js — Leos Termine in den gemeinsamen Kalender uebernehmen.
 //
 // Richtung: nur von /kalender nach /kalender-mit-sophia. Uebernommen werden
-// alle Termine ausser Geburtstagen, als bearbeitbare Kopien. Die Regeln:
+// nur Termine der Kategorien in UEBERNOMMENE_KATEGORIEN (ohne Geburtstage),
+// als bearbeitbare Kopien. Die Regeln:
 //
 //   * Neu in /kalender            -> Kopie anlegen.
 //   * In /kalender geaendert      -> Kopie wird ueberschrieben (auch wenn sie
@@ -9,6 +10,7 @@
 //   * Unveraendert in /kalender   -> Kopie bleibt, wie sie ist; Bearbeitungen
 //                                    im gemeinsamen Kalender bleiben stehen.
 //   * In /kalender geloescht      -> Kopie wird geloescht.
+//   * In /kalender in eine andere Kategorie verschoben -> wie geloescht.
 //   * Kopie im gemeinsamen Kalender geloescht -> bleibt geloescht, bis der
 //                                    Termin in /kalender wieder geaendert wird.
 //
@@ -24,6 +26,23 @@
 //
 // Reine Funktionen: kein DOM, kein Speicher. Die Seite ruft `uebernehmen` auf
 // und schreibt das Ergebnis ueber den Store.
+
+/**
+ * Welche Kategorien in den gemeinsamen Kalender gehen — nach Namen, nicht nach
+ * ID: selbst angelegte Kategorien haben zufaellige IDs (`cat-…`), und so
+ * bleibt die Liste lesbar. Gross-/Kleinschreibung und Leerzeichen am Rand
+ * zaehlen nicht. Eine Kategorie in /kalender umzubenennen nimmt ihre Termine
+ * also aus dem gemeinsamen Kalender heraus.
+ */
+export const UEBERNOMMENE_KATEGORIEN = ['Wettkampf', 'Privat', 'DEADLINE'];
+
+const norm = (t) => String(t ?? '').trim().toLowerCase();
+
+/** Die IDs der Kategorien aus Leos Stand, deren Termine uebernommen werden. */
+export function uebernommeneKategorien(quelle, namen = UEBERNOMMENE_KATEGORIEN) {
+  const gesucht = new Set(namen.map(norm));
+  return new Set((quelle.categories || []).filter((c) => gesucht.has(norm(c.name))).map((c) => c.id));
+}
 
 /** Geburtstage (Kontakte-Import oder Kategorie) bleiben draussen. */
 export function istGeburtstag(ev) {
@@ -75,11 +94,14 @@ export function uebernehmen(ziel, quelle, version) {
     return { ...leer, grund: `Der Stand von /kalender auf diesem Gerät ist älter (Version ${version}) als der zuletzt übernommene (${imp.v}).` };
   }
 
-  const leo = quelle.events.filter((e) => e && e.id && !istGeburtstag(e));
+  const kats = uebernommeneKategorien(quelle);
+  const leo = quelle.events.filter((e) => e && e.id && !istGeburtstag(e) && kats.has(e.category));
   // Ein leerer Leo-Stand neben vorhandenen Kopien ist fast sicher ein fremder
-  // oder frisch angelegter Speicher, kein echtes „alles geloescht".
+  // oder frisch angelegter Speicher, kein echtes „alles geloescht". Gemessen
+  // an allen Terminen, nicht an den gefilterten: dass in den drei Kategorien
+  // gerade nichts steht, ist ein ganz gewoehnlicher Zustand.
   const kopien = ziel.events.filter((e) => e.quelle && e.quelle.id);
-  if (!leo.length && kopien.length) {
+  if (!quelle.events.length && kopien.length) {
     return { ...leer, grund: 'In /kalender stehen auf diesem Gerät keine Termine — Übernahme ausgesetzt.' };
   }
 
@@ -119,13 +141,13 @@ export function uebernehmen(ziel, quelle, version) {
   }
 
   // Kategorien, die es im gemeinsamen Kalender noch nicht gibt.
-  const kats = [...ziel.categories];
-  const katIds = new Set(kats.map((c) => c.id));
+  const zielKats = [...ziel.categories];
+  const katIds = new Set(zielKats.map((c) => c.id));
   let katNeu = 0;
   for (const src of leo) {
     if (katIds.has(src.category)) continue;
     const def = (quelle.categories || []).find((c) => c.id === src.category);
-    if (def) { kats.push({ ...def }); katIds.add(def.id); katNeu += 1; }
+    if (def) { zielKats.push({ ...def }); katIds.add(def.id); katNeu += 1; }
   }
 
   const bekanntGleich = JSON.stringify(Object.entries(bekannt).sort())
@@ -134,7 +156,7 @@ export function uebernehmen(ziel, quelle, version) {
     return leer;
   }
   return {
-    state: { ...ziel, events, categories: kats, leoImport: { v: version, bekannt } },
+    state: { ...ziel, events, categories: zielKats, leoImport: { v: version, bekannt } },
     neu, geaendert, entfernt,
   };
 }

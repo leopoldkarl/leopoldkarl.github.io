@@ -232,14 +232,17 @@ kann Leos übrige Blöcke weder lesen noch überschreiben. Einrichten:
 
 **Übernahme von Leos Terminen** (`js/sophia.js`). Läuft nur auf Geräten, auf
 denen sie im Abgleich-Dialog eingeschaltet ist („Auf diesem Gerät meine
-Termine aus /kalender übernehmen") — also auf Leos Geräten. Übernommen wird
-alles außer Geburtstagen (Kategorie `geburtstag`, Geburtsjahr oder Kontakt-ID),
-als **bearbeitbare Kopien** mit fester ID `leo-<id>`:
+Termine aus /kalender übernehmen") — also auf Leos Geräten. Übernommen werden
+nur die Kategorien **Wettkampf, Privat und DEADLINE** (`UEBERNOMMENE_KATEGORIEN`
+in `js/sophia.js`, nach Namen verglichen, Groß-/Kleinschreibung egal — eine
+Kategorie umzubenennen nimmt ihre Termine heraus), und davon keine Geburtstage
+(Kategorie `geburtstag`, Geburtsjahr oder Kontakt-ID). Übernommen wird als
+**bearbeitbare Kopien** mit fester ID `leo-<id>`:
 
 - neu in /kalender → Kopie; in /kalender geändert → Kopie wird
   überschrieben, auch wenn sie im gemeinsamen Kalender bearbeitet war;
 - unverändert in /kalender → Bearbeitungen im gemeinsamen Kalender bleiben;
-- in /kalender gelöscht → Kopie weg;
+- in /kalender gelöscht oder in eine andere Kategorie verschoben → Kopie weg;
 - im gemeinsamen Kalender gelöscht → bleibt weg, bis der Termin in /kalender
   wieder geändert wird.
 

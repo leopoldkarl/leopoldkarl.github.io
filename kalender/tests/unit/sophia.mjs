@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { migrate, normalizeEvent } from '../../js/store.js';
-import { uebernehmen, istGeburtstag, fingerabdruck, kopieId } from '../../js/sophia.js';
+import { uebernehmen, istGeburtstag, fingerabdruck, kopieId, UEBERNOMMENE_KATEGORIEN } from '../../js/sophia.js';
 
 let passed = 0;
 function t(name, fn) {
@@ -11,7 +11,7 @@ function t(name, fn) {
 }
 
 const ev = (id, extra = {}) => normalizeEvent({
-  id, title: `T ${id}`, start: '2026-12-07T10:00', end: '2026-12-07T11:00', category: 'forschung', ...extra,
+  id, title: `T ${id}`, start: '2026-12-07T10:00', end: '2026-12-07T11:00', category: 'privat', ...extra,
 });
 const leo = (events, extra = {}) => migrate({ events, ...extra });
 const gemeinsam = (events = [], extra = {}) => migrate({ events, ...extra });
@@ -108,11 +108,64 @@ t('Kein Stand von /kalender auf dem Gerät: nichts passiert', () => {
 });
 
 t('Fehlende Kategorien kommen mit, vorhandene bleiben unangetastet', () => {
-  const L = leo([ev('a', { category: 'eigene' })], { categories: [{ id: 'eigene', name: 'Eigene', color: '#123456' }] });
-  const G = gemeinsam([], { categories: [{ id: 'forschung', name: 'Arbeit', color: '#000000' }] });
+  const L = leo([ev('a', { category: 'cat-w1' })], { categories: [{ id: 'cat-w1', name: 'Wettkampf', color: '#123456' }] });
+  const G = gemeinsam([], { categories: [{ id: 'privat', name: 'Unser Privat', color: '#000000' }] });
   const r = lauf(G, L, 1);
-  assert.ok(r.ziel.categories.some((c) => c.id === 'eigene' && c.color === '#123456'));
-  assert.equal(r.ziel.categories.find((c) => c.id === 'forschung').name, 'Arbeit');
+  assert.ok(r.ziel.categories.some((c) => c.id === 'cat-w1' && c.color === '#123456'));
+  assert.equal(r.ziel.categories.find((c) => c.id === 'privat').name, 'Unser Privat');
+});
+
+console.log('\n— Nur Wettkampf, Privat, DEADLINE —');
+
+const kategorien = [
+  { id: 'privat', name: 'Privat', color: '#db2777' },
+  { id: 'forschung', name: 'Forschung', color: '#0ea5a4' },
+  { id: 'cat-w1', name: 'Wettkampf', color: '#f59e0b' },
+  { id: 'cat-d1', name: ' deadline ', color: '#b91c1c' },
+  { id: 'sport', name: 'Sport', color: '#f59e0b' },
+];
+
+t('Die Liste ist Wettkampf, Privat, DEADLINE', () => {
+  assert.deepEqual(UEBERNOMMENE_KATEGORIEN, ['Wettkampf', 'Privat', 'DEADLINE']);
+});
+
+t('Nur diese drei Kategorien werden übernommen (nach Namen, Schreibweise egal)', () => {
+  const L = leo([
+    ev('p', { category: 'privat' }), ev('w', { category: 'cat-w1' }), ev('d', { category: 'cat-d1' }),
+    ev('f', { category: 'forschung' }), ev('s', { category: 'sport' }),
+  ], { categories: kategorien });
+  const r = lauf(gemeinsam(), L, 1);
+  assert.deepEqual(r.ziel.events.map((e) => e.quelle.id).sort(), ['d', 'p', 'w']);
+});
+
+t('Geburtstage bleiben draußen, auch unter Privat', () => {
+  const L = leo([ev('b', { category: 'privat', birthYear: 1990, allDay: true, start: '2026-12-08', end: '2026-12-08' })], { categories: kategorien });
+  assert.equal(uebernehmen(gemeinsam(), L, 1).state?.events?.length ?? 0, 0);
+});
+
+t('In eine andere Kategorie verschoben: Kopie verschwindet; zurück: kommt wieder', () => {
+  const { ziel } = lauf(gemeinsam(), leo([ev('a', { category: 'cat-w1' })], { categories: kategorien }), 1);
+  assert.equal(ziel.events.length, 1);
+  const r = lauf(ziel, leo([ev('a', { category: 'forschung' })], { categories: kategorien }), 2);
+  assert.equal(r.entfernt, 1);
+  assert.equal(r.ziel.events.length, 0);
+  const r2 = lauf(r.ziel, leo([ev('a', { category: 'cat-w1' })], { categories: kategorien }), 3);
+  assert.equal(r2.neu, 1);
+});
+
+t('Schon vorhandene Kopien anderer Kategorien verschwinden beim nächsten Lauf', () => {
+  // Stand von vorher, als noch alles übernommen wurde.
+  const alt = gemeinsam([normalizeEvent({ ...ev('f', { category: 'forschung' }), id: 'leo-f', quelle: { id: 'f', fp: 'alt' } })],
+    { leoImport: { v: 1, bekannt: { f: 'alt' } } });
+  const r = lauf(alt, leo([ev('f', { category: 'forschung' }), ev('p')], { categories: kategorien }), 2);
+  assert.deepEqual(r.ziel.events.map((e) => e.id), ['leo-p']);
+});
+
+t('Nichts in den drei Kategorien ist kein Grund zum Aussetzen', () => {
+  const { ziel } = lauf(gemeinsam(), leo([ev('p')], { categories: kategorien }), 1);
+  const r = lauf(ziel, leo([ev('f', { category: 'forschung' })], { categories: kategorien }), 2);
+  assert.equal(r.entfernt, 1);
+  assert.equal(r.grund, undefined);
 });
 
 t('Serien und Ausnahmen werden mitgenommen; Plan-Angaben nicht', () => {

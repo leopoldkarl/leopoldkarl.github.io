@@ -24,10 +24,18 @@ const ev = (id, title, extra = {}) => ({
 const LEO_STAND = {
   version: 3,
   events: [
-    ev('a', 'Seminar'),
+    ev('a', 'Seminar', { category: 'privat' }),
+    ev('f', 'Forschungsblock'),                       // Kategorie Forschung: bleibt draußen
+    ev('w', 'Stadtlauf', { category: 'cat-w1' }),      // selbst angelegte Kategorie „Wettkampf"
     ev('b', 'Anna', { allDay: true, start: HEUTE, end: HEUTE, category: 'geburtstag', birthYear: 1990 }),
   ],
   tasks: [{ id: 't1', date: HEUTE, title: 'Leos Aufgabe', done: false, order: 0 }],
+  categories: [
+    { id: 'forschung', name: 'Forschung', color: '#0ea5a4' },
+    { id: 'privat', name: 'Privat', color: '#db2777' },
+    { id: 'geburtstag', name: 'Geburtstage', color: '#9333ea' },
+    { id: 'cat-w1', name: 'Wettkampf', color: '#f59e0b' },
+  ],
   journal: {},
 };
 
@@ -163,14 +171,15 @@ await check('Ohne eingeschaltete Übernahme: leer, Leos Termine bleiben draußen
   return t.length === 0 ? true : t.join(', ');
 });
 
-await check('Leo richtet ein und schaltet die Übernahme ein: Termin da, Geburtstag nicht', async () => {
+await check('Leo richtet ein und schaltet die Übernahme ein: Privat und Wettkampf da, Forschung und Geburtstag nicht', async () => {
   await einrichten(lS, { token: 'leo-token', pass: PASS_GEMEINSAM, uebernahme: true });
   const ok = await warteBis(lS, async () => {
     const { store } = await import('/kalender/js/app.js');
     return store.state.events.some((e) => e.title === 'Seminar');
   });
+  await lS.waitForTimeout(300);
   const t = await titel(lS);
-  return (ok && t.join() === 'Seminar') ? true : t.join(', ');
+  return (ok && t.join() === 'Seminar,Stadtlauf') ? true : t.join(', ');
 });
 
 await check('Die Kopie steht im Kalender (Wochenansicht)', async () => {
@@ -197,7 +206,7 @@ await check('Leos eigener Kalender bleibt unberührt (eigener Speicher, eigener 
     sophiaSync: !!localStorage.getItem('sophia.sync'),
   }));
   const quelle = r.leo.events.some((e) => 'quelle' in e);
-  return (r.leo.events.length === 2 && !quelle && r.kalSync === null && r.sophiaSync && !serverVersion('default'))
+  return (r.leo.events.length === 4 && !quelle && r.kalSync === null && r.sophiaSync && !serverVersion('default'))
     ? true : JSON.stringify({ n: r.leo.events.length, quelle, kalSync: r.kalSync, sophiaSync: r.sophiaSync });
 });
 
@@ -209,7 +218,7 @@ await check('Sophia richtet mit ihrem Token ein und sieht Leos Termin', async ()
   await einrichten(sS, { token: 'sophia-token', pass: PASS_GEMEINSAM });
   const t = await titel(sS);
   const imp = await sS.evaluate(() => localStorage.getItem('sophia.import'));
-  return (t.join() === 'Seminar' && imp !== 'an') ? true : `${t.join(', ')}, Übernahme: ${imp}`;
+  return (t.join() === 'Seminar,Stadtlauf' && imp !== 'an') ? true : `${t.join(', ')}, Übernahme: ${imp}`;
 });
 
 await check('Sophia trägt etwas ein; es kommt bei Leo an', async () => {
@@ -318,6 +327,22 @@ await check('Leos neuester Stand kommt vom Server, auch wenn der Laptop ihn loka
   const lokal = await lS.evaluate(() => JSON.parse(localStorage.getItem('kalender.v1')).events.find((e) => e.id === 'a').title);
   const info = await lS.evaluate(async () => (await import('/kalender/js/app.js')).uebernahmeInfo());
   return (ok && lokal !== 'Seminar (vom Handy)') ? true : `übernommen: ${ok}, lokal: ${lokal}, Meldung: ${info}`;
+});
+
+await check('In /kalender nach „Forschung" verschoben: verschwindet aus dem gemeinsamen Kalender', async () => {
+  const lK2 = await seite(laptop, KALENDER);
+  await lK2.evaluate(async () => {
+    const { store } = await import('/kalender/js/app.js');
+    store.updateEvent('w', { category: 'forschung' });
+    await store.flush();
+  });
+  await lS.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const weg = await warteBis(lS, async () => {
+    const { store } = await import('/kalender/js/app.js');
+    return !store.state.events.some((e) => e.title === 'Stadtlauf');
+  });
+  await lK2.close();
+  return weg ? true : (await titel(lS)).join(', ');
 });
 
 await check('Im gemeinsamen Kalender gelöscht: kommt nicht wieder, solange /kalender unverändert', async () => {
