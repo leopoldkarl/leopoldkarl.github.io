@@ -46,11 +46,14 @@ await check('Reiter SS ganz rechts (rechts von K), Ziffer 8 springt dorthin', as
   return (t.join(' ') === 'A TA WP MP TP TB K SS' && sichtbar) ? true : `${t.join(' ')}, sichtbar=${sichtbar}`;
 });
 
-await check('Tagesansicht: acht Kästen, Vorgabe nur als Platzhalter', async () => {
+await check('Tagesansicht: elf Kästen mit Namen, Hinterlegung nur als Platzhalter', async () => {
   const n = await page.locator('#ss-root .ss-box').count();
   const ph = await text(T, 'mr').getAttribute('placeholder');
   const wert = await text(T, 'mr').inputValue();
-  return (n === 8 && ph === 'MR inkl. T1 & L1\n~2–3 h' && wert === '') ? true : `${n} Kästen, "${ph}", Wert "${wert}"`;
+  const name = await page.locator(`#ss-root .ss-box[data-ssfeld="mr"] .ss-name`).textContent();
+  return (n === 11 && name === 'MR inkl. MA'
+    && ph === 'Klo, Eisen, Zähne, Linsen, Morgenkraft, Kalte Dusche, Frühstück, Matheaufgaben' && wert === '')
+    ? true : `${n} Kästen, Name "${name}", "${ph}", Wert "${wert}"`;
 });
 
 await check('Eintrag wird beim Tippen gespeichert, ohne das Feld zu verlassen', async () => {
@@ -101,7 +104,7 @@ await check('Text leeren und Stunden löschen räumt das Feld aus dem Zustand', 
   return (!s.ss[T].paper && !s.ss[T].ar && s.ss[T].mr) ? true : JSON.stringify(s.ss[T]);
 });
 
-await check('Wochenansicht: 8 × 7 Kästen, Zeilen- und Wochensummen', async () => {
+await check('Wochenansicht: 11 × 7 Kästen, Zeilen- und Wochensummen', async () => {
   await page.locator('[data-ssview="week"]').click();
   await page.waitForTimeout(400);
   await stunden(ANDERER, 'mr').fill('2');
@@ -110,7 +113,7 @@ await check('Wochenansicht: 8 × 7 Kästen, Zeilen- und Wochensummen', async () 
   const n = await page.locator('#ss-root .ss-box').count();
   const zeile = await page.textContent('#ss-root [data-ssrowsum="mr"]');
   const woche = await page.textContent('#ss-root [data-sstotal]');
-  return (n === 56 && zeile === '3,5 h' && /3,5 h investiert in dieser Woche/.test(woche))
+  return (n === 77 && zeile === '3,5 h' && /3,5 h investiert in dieser Woche/.test(woche))
     ? true : `${n} Kästen, Zeile "${zeile}", Woche "${woche}"`;
 });
 
@@ -127,7 +130,7 @@ await check('Klick auf den Tageskopf öffnet diesen Tag', async () => {
   await page.waitForTimeout(400);
   const boxen = await page.locator('#ss-root .ss-box').count();
   const wert = await text(ANDERER, 'forschung1').inputValue();
-  return (boxen === 8 && /Lemma 3\.2/.test(wert)) ? true : `${boxen} Kästen, "${wert.slice(0, 20)}"`;
+  return (boxen === 11 && /Lemma 3\.2/.test(wert)) ? true : `${boxen} Kästen, "${wert.slice(0, 20)}"`;
 });
 
 await check('Tasten W und D schalten die Ansicht', async () => {
@@ -138,7 +141,7 @@ await check('Tasten W und D schalten die Ansicht', async () => {
   await page.locator('body').press('d');
   await page.waitForTimeout(300);
   const d = await page.locator('#ss-root .ss-box').count();
-  return (w === 56 && d === 8) ? true : `W: ${w}, D: ${d}`;
+  return (w === 77 && d === 11) ? true : `W: ${w}, D: ${d}`;
 });
 
 await check('Tippen in SS löst keine Tastenkürzel aus', async () => {
@@ -147,7 +150,7 @@ await check('Tippen in SS löst keine Tastenkürzel aus', async () => {
   await page.waitForTimeout(600);
   const sichtbar = await page.evaluate(() => !document.querySelector('#ss-root').hidden);
   const n = await page.locator('#ss-root .ss-box').count();
-  return (sichtbar && n === 8) ? true : `SS sichtbar=${sichtbar}, ${n} Kästen`;
+  return (sichtbar && n === 11) ? true : `SS sichtbar=${sichtbar}, ${n} Kästen`;
 });
 
 await check('Neuladen direkt nach dem Tippen verliert nichts', async () => {

@@ -46,10 +46,35 @@ t('Tagessumme über alle Felder', () => {
   assert.equal(tagesSumme(undefined), 0);
 });
 
-t('Acht Felder in der Reihenfolge der Skizze, IDs eindeutig', () => {
-  assert.deepEqual(SS_FELDER.map((f) => f.label),
-    ['Sonstiges', 'MR inkl. T1 & L1', 'Forschung', 'Paper', 'MP inkl. K/L', 'Lektüre', 'Forschung', 'AR inkl. T2']);
-  assert.equal(new Set(SS_FELDER.map((f) => f.id)).size, 8);
+t('Elf Felder in der festgelegten Reihenfolge, IDs eindeutig', () => {
+  assert.deepEqual(SS_FELDER.map((f) => f.label), [
+    'Sonstiges', 'MR inkl. MA', 'Training F', 'Forschung 1', 'Forschung 2', 'Training M',
+    'MP', 'Lernblock 1', 'Lernblock 2', 'Training A', 'AR',
+  ]);
+  assert.equal(new Set(SS_FELDER.map((f) => f.id)).size, 11);
+});
+
+t('Hinterlegungen wie vorgegeben', () => {
+  assert.deepEqual(SS_FELDER.map((f) => f.hinweis), [
+    'Sonstiges',
+    'Klo, Eisen, Zähne, Linsen, Morgenkraft, Kalte Dusche, Frühstück, Matheaufgaben',
+    'Frühtraining, Duschen, Frühstück II',
+    'Forschungsprojekt 1',
+    'Forschungsprojekt 2',
+    'Mittagstraining',
+    'Duschen, Mittagessen, Nachrichten & Organisatorisches, Tagesrückblick & Planung, Nap',
+    'Tagesquiz, Paperwork',
+    'Lektüre, Fächer',
+    'Abendtraining',
+    'Soziale Zeit, Lesen',
+  ]);
+});
+
+t('Frühere Felder behalten ihre IDs (alte Einträge bleiben sichtbar)', () => {
+  const ids = new Set(SS_FELDER.map((f) => f.id));
+  for (const alt of ['sonstiges', 'mr', 'forschung1', 'paper', 'mp', 'lektuere', 'forschung2', 'ar']) {
+    assert.ok(ids.has(alt), alt);
+  }
 });
 
 console.log('\n— SS: Zustand —');

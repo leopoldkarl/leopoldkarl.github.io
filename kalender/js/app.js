@@ -24,7 +24,7 @@ import {
 import { initTooltips, hideTip } from './tooltip.js';
 import { renderMathePlan } from './matheplan.js';
 import { renderTrainingPlan, fitTitles, AUTOHOEHE } from './trainingsplan.js';
-import { renderSS, parseStunden, fmtStunden, tagesSumme, SS_FELDER } from './ss.js';
+import { renderSS, parseStunden, fmtStunden, tagesSumme } from './ss.js';
 import { readProjekte, offeneAufgaben, aufgabeErledigt, PROJEKTE_KEY } from './projektquelle.js';
 import { ladeAktivitaeten, wochenIst, tagesIst } from './trainingquelle.js';
 import {
@@ -891,8 +891,7 @@ function refreshSsSummen() {
   for (const z of root.querySelectorAll('[data-ssrowsum]')) {
     const id = z.dataset.ssrowsum;
     const h = tage.reduce((a, d) => a + (Number(store.ssFor(d)[id]?.h) || 0), 0);
-    const def = SS_FELDER.find((f) => f.id === id);
-    z.textContent = h ? `${fmtStunden(h)} h` : (def?.soll || '');
+    z.textContent = h ? `${fmtStunden(h)} h` : '';
     z.classList.toggle('soll', !h);
   }
   for (const box of root.querySelectorAll('.ss-box')) {

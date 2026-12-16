@@ -1160,6 +1160,11 @@ kbd {
   transition: border-color 0.12s;
 }
 .ss-box:focus-within { border-color: var(--accent-2); }
+.ss-name {
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--muted); margin-bottom: 0.2rem;
+}
+.ss-box.belegt .ss-name { color: var(--accent-2); }
 .ss-box.belegt { border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line-strong)); }
 .ss-box textarea.ss-text {
   /* Basis `auto`, nicht 0: sonst ignorierte die Flexbox die von

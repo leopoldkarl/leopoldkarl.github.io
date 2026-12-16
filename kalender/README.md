@@ -545,29 +545,39 @@ neben Aufgabenliste und Seitenleiste für einzeilige Felder zu schmal sind;
 
 ## SS („Simple and Stupid")
 
-Je Tag dieselben acht Kästen, in der Reihenfolge der Papierskizze (seit
-14.11.2026 mit Forschung vor Paper):
+Je Tag dieselben elf Kästen (Stand 16.12.2026). Links der Name, rechts die
+Hinterlegung:
 
-    Sonstiges
-    MR inkl. T1 & L1   ~2–3 h
-    Forschung          ~2 h
-    Paper              ~2 h
-    MP inkl. K/L
-    Lektüre            ~2 h
-    Forschung          ~2 h
-    AR inkl. T2        ~2 h
+    Sonstiges      Sonstiges
+    MR inkl. MA    Klo, Eisen, Zähne, Linsen, Morgenkraft, Kalte Dusche, Frühstück, Matheaufgaben
+    Training F     Frühtraining, Duschen, Frühstück II
+    Forschung 1    Forschungsprojekt 1
+    Forschung 2    Forschungsprojekt 2
+    Training M     Mittagstraining
+    MP             Duschen, Mittagessen, Nachrichten & Organisatorisches, Tagesrückblick & Planung, Nap
+    Lernblock 1    Tagesquiz, Paperwork
+    Lernblock 2    Lektüre, Fächer
+    Training A     Abendtraining
+    AR             Soziale Zeit, Lesen
 
-Bezeichnung und Richtwert stehen nur als **Platzhalter** im Feld und
-verschwinden mit dem ersten Zeichen. Unten rechts in jedem Kasten die
-**investierten Stunden**: `1,5`, `1.5`, `1:30` (Stunden:Minuten) und `90min`
-werden gelesen, Unlesbares wird rot markiert und nicht gespeichert. Summen je
-Tag (im Tageskopf), je Woche (oben rechts) und in der Wochenansicht je Zeile
-(linke Randspalte, sonst steht dort der Richtwert).
+Der **Name** steht in der Tagesansicht klein oben im Kasten, in der
+Wochenansicht in der linken Randspalte. Die **Hinterlegung** steht nur als
+Platzhalter im Feld und verschwindet mit dem ersten Zeichen. Unten rechts in
+jedem Kasten die **investierten Stunden**: `1,5`, `1.5`, `1:30`
+(Stunden:Minuten) und `90min` werden gelesen, Unlesbares wird rot markiert und
+nicht gespeichert. Summen je Tag (im Tageskopf), je Woche (oben rechts) und in
+der Wochenansicht je Zeile (linke Randspalte).
+
+Beim Umbau am 16.12.2026 haben die Kästen, die einem früheren entsprechen,
+dessen Speicherschlüssel behalten; alte Einträge stehen also jetzt dort:
+„MR inkl. T1 & L1" → MR inkl. MA, die beiden „Forschung" → Forschung 1/2,
+„MP inkl. K/L" → MP, „AR inkl. T2" → AR, „Paper" → Lernblock 1,
+„Lektüre" → Lernblock 2. Die drei Training-Kästen sind neu.
 
 Tag- und Wochenansicht über den Umschalter oben oder `D` / `W`; ein Klick auf
 einen Tageskopf der Woche öffnet diesen Tag. In der Woche ist es ein Raster
 mit einer Zeile je Feld, damit gleiche Felder nebeneinanderstehen; die
-Randspalte nennt die Bezeichnung, die in gefüllten Feldern ja verschwunden ist.
+Randspalte nennt den Namen.
 
 Jeder Kasten wächst mit seinem Text, bis alles sichtbar ist — beim Tippen,
 bei anderer Fensterbreite und auch dann, wenn die Webschrift (Inter) erst
@@ -584,7 +594,7 @@ Gespeichert wird beim Tippen (entprellt, 400 ms) und spätestens bei Seiten-
 oder Tageswechsel und beim Schließen — nicht erst beim Verlassen des Feldes.
 Zustand: `ss['YYYY-MM-DD'][feldId] = { text?, h? }`; leere Felder und Tage
 werden entfernt. Die Felder stehen fest in `SS_FELDER` (`js/ss.js`):
-Bezeichnungen und Richtwerte dort frei änderbar, die IDs nicht (Speicherschlüssel).
+Namen und Hinterlegungen dort frei änderbar, die IDs nicht (Speicherschlüssel).
 Mit dem Tagebuch ist SS bewusst nicht verbunden.
 
 ## Tagebuchseite

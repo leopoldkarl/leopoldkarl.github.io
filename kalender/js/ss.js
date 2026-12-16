@@ -1,30 +1,38 @@
-// ss.js — SS („Simple and Stupid"): je Tag dieselben acht Felder.
+// ss.js — SS („Simple and Stupid"): je Tag dieselben Felder.
 //
 // Bewusst ohne alles, was die anderen Seiten koennen: keine Uhrzeiten,
 // keine Termine, kein Ziehen. Ein Feld ist ein Freitext und eine Zahl
-// (investierte Stunden). Was im Feld vorgeschlagen ist (Bezeichnung und
-// Richtwert), steht nur als Platzhalter da und verschwindet, sobald man
-// etwas eintraegt.
+// (investierte Stunden). Jedes Feld hat einen Namen (in der Tagesansicht
+// oben im Kasten, in der Wochenansicht in der Randspalte) und eine
+// Hinterlegung: die steht nur als Platzhalter im Textfeld und verschwindet,
+// sobald man etwas eintraegt.
 
 import { el } from './views.js';
 import { WEEKDAY_SHORT, isoDow, sameDay, ymd } from './dates.js';
 
 /**
- * Die Felder in der Reihenfolge der Skizze (seit 14.11.2026 Forschung vor
- * Paper; die Eintraege wandern mit, weil sie an der ID haengen). Die IDs sind
- * Speicherschluessel:
- * nicht umbenennen, sonst haengen alte Eintraege an nichts mehr. Neue Felder
- * einfach dazuschreiben, Bezeichnungen und Richtwerte frei aenderbar.
+ * Die Felder in ihrer Reihenfolge (Stand 16.12.2026).
+ *
+ * Die IDs sind Speicherschluessel: nicht umbenennen, sonst haengen alte
+ * Eintraege an nichts mehr. Neue Felder einfach dazuschreiben; Namen und
+ * Hinterlegungen sind frei aenderbar. Beim Umbau am 16.12.2026 haben die
+ * Felder, die einem frueheren entsprechen, dessen ID behalten — dort stehen
+ * die alten Eintraege jetzt: MR (vorher „MR inkl. T1 & L1"), Forschung 1 und
+ * 2, MP (vorher „MP inkl. K/L"), AR (vorher „AR inkl. T2"), Lernblock 1
+ * (vorher „Paper") und Lernblock 2 (vorher „Lektüre").
  */
 export const SS_FELDER = [
-  { id: 'sonstiges',  label: 'Sonstiges' },
-  { id: 'mr',         label: 'MR inkl. T1 & L1', soll: '~2–3 h' },
-  { id: 'forschung1', label: 'Forschung',        soll: '~2 h' },
-  { id: 'paper',      label: 'Paper',            soll: '~2 h' },
-  { id: 'mp',         label: 'MP inkl. K/L' },
-  { id: 'lektuere',   label: 'Lektüre',          soll: '~2 h' },
-  { id: 'forschung2', label: 'Forschung',        soll: '~2 h' },
-  { id: 'ar',         label: 'AR inkl. T2',      soll: '~2 h' },
+  { id: 'sonstiges',  label: 'Sonstiges',    hinweis: 'Sonstiges' },
+  { id: 'mr',         label: 'MR inkl. MA',  hinweis: 'Klo, Eisen, Zähne, Linsen, Morgenkraft, Kalte Dusche, Frühstück, Matheaufgaben' },
+  { id: 'trainingF',  label: 'Training F',   hinweis: 'Frühtraining, Duschen, Frühstück II' },
+  { id: 'forschung1', label: 'Forschung 1',  hinweis: 'Forschungsprojekt 1' },
+  { id: 'forschung2', label: 'Forschung 2',  hinweis: 'Forschungsprojekt 2' },
+  { id: 'trainingM',  label: 'Training M',   hinweis: 'Mittagstraining' },
+  { id: 'mp',         label: 'MP',           hinweis: 'Duschen, Mittagessen, Nachrichten & Organisatorisches, Tagesrückblick & Planung, Nap' },
+  { id: 'paper',      label: 'Lernblock 1',  hinweis: 'Tagesquiz, Paperwork' },
+  { id: 'lektuere',   label: 'Lernblock 2',  hinweis: 'Lektüre, Fächer' },
+  { id: 'trainingA',  label: 'Training A',   hinweis: 'Abendtraining' },
+  { id: 'ar',         label: 'AR',           hinweis: 'Soziale Zeit, Lesen' },
 ];
 
 /**
@@ -65,7 +73,7 @@ function feld(def, wert, key, { kompakt }) {
   ta.value = wert.text || '';
   // Zeilenumbruch im Platzhalter: Bezeichnung oben, Richtwert darunter, wie
   // auf dem Papier.
-  ta.placeholder = def.soll ? `${def.label}\n${def.soll}` : def.label;
+  ta.placeholder = def.hinweis || def.label;
   ta.dataset.ssday = key;
   ta.dataset.ssslot = def.id;
   ta.dataset.sspart = 'text';
@@ -86,6 +94,10 @@ function feld(def, wert, key, { kompakt }) {
   h.setAttribute('aria-label', `Investierte Stunden ${def.label} am ${key}`);
   fuss.append(h, el('span', 'ss-hu', 'h'));
 
+  // In der Tagesansicht steht der Name im Kasten — die Hinterlegung nennt
+  // ihn nicht, und sie verschwindet ohnehin beim Schreiben. In der Woche
+  // traegt ihn die Randspalte.
+  if (!kompakt) box.append(el('div', 'ss-name', def.label));
   box.append(ta, fuss);
   return box;
 }
@@ -151,7 +163,7 @@ export function renderSS(ctx) {
       const summe = ctx.days.reduce((s, d) => s + (Number(ctx.tagFor(ymd(d))[def.id]?.h) || 0), 0);
       const lab = el('div', 'ss-rowlabel');
       lab.append(el('span', 'ss-rowname', def.label));
-      const z = el('span', 'ss-rowsum', summe ? `${fmtStunden(summe)} h` : (def.soll || ''));
+      const z = el('span', 'ss-rowsum', summe ? `${fmtStunden(summe)} h` : '');
       z.dataset.ssrowsum = def.id;
       if (!summe) z.classList.add('soll');
       lab.append(z);
