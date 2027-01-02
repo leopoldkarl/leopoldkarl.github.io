@@ -8,7 +8,7 @@ import { Hinweis } from './api.js';
 /** Sportarten im Plan: die von /training und dazu Notizen (Ruhetag, Hinweise). */
 export const SPORTARTEN = [...CATS, 'note'];
 export const SPORTNAME = { ...CAT_LABEL, note: 'Notiz' };
-export const INTENSITAET = { locker: 'locker', schwelle: 'Schwelle', hart: 'hart' };
+export const INTENSITAET = { locker: 'locker', schwelle: 'zügig', hart: 'hart' };
 
 /* ------------------------------------------------------------------ */
 /* Zahlen                                                              */
