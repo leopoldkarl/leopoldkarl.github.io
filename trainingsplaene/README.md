@@ -15,6 +15,7 @@ kein GoatCounter, keine Abhängigkeiten.
       seite.html                  Vorlage der Seite
       seite-erzeugen.mjs          macht aus der Vorlage die Seite
       trainingsplaene.css, js/    das Programm
+      garmin-abgleich.cmd         Vorlage des Abgleich-Programms für Windows
       tests/                      Prüfungen
     training/                     Ansichten, Diagramme, Farben (mitbenutzt)
     kalender/worker/src/trainingsplaene.js    die Serverseite
@@ -45,7 +46,11 @@ kein GoatCounter, keine Abhängigkeiten.
 **Trainer.** Oben rechts steht, wessen Plan offen ist. „+“ an einem Tag trägt
 eine Einheit ein (Sportart, Dauer, Distanz, Intensität, Beschreibung – alles bis
 auf Tag und Sportart freiwillig) oder eine Notiz wie „Ruhetag“. Ein Klick
-bearbeitet, Ziehen verschiebt, Ziehen mit Strg kopiert. „Kopieren“ und
+bearbeitet, Ziehen verschiebt, Ziehen mit Strg kopiert. Das Symbol mit den zwei
+Blättern rechts oben im Kasten kopiert mit einem Klick; eingefügt wird dann über
+dasselbe Symbol an beliebig vielen Tagen, auch bei anderen Athleten, bis „Fertig“
+oder Esc. Bei einer Aktivität ohne Plan entsteht daraus eine Einheit mit deren
+Sportart, Dauer und Distanz. „Kopieren“ und
 „Einfügen“ neben der Kalenderwoche übertragen eine ganze Woche, auch zu einem
 anderen Athleten. Dauer: `60`, `1:15`, `1,5 h`; Distanz: `12,5` oder `400 m`.
 Bei Kraft kommen einzelne Übungen dazu, Satz für Satz mit Wiederholungen (oder
@@ -81,6 +86,34 @@ Was schon da ist oder sich zu mehr als der Hälfte mit etwas Vorhandenem
 überschneidet, wird übersprungen. Wechselzonen eines Triathlons bleiben weg, die
 Disziplinen werden einzelne Aktivitäten.
 
+## Automatisch hochladen
+
+„Aktivität hochladen → Einrichten“, für den Athleten selbst oder durch den
+Trainer. Jeder Athlet bekommt dabei eine Adresse, an die Geräte Dateien schicken
+(`POST`, Inhalt = Datei, höchstens 12 MB). Der Worker legt sie in einen
+Posteingang; gelesen und übernommen werden sie im Browser, sobald der Athlet oder
+der Trainer die Seite offen hat. Doppeltes wird übersprungen, und was jemand
+gelöscht hat, kommt nicht wieder (`js/eingang.js`).
+
+**Garmin Connect.** Webseiten lässt Garmin nicht zugreifen, wohl aber jeden auf
+die eigenen Daten, mit einem persönlichen Schlüssel (Personal API). Der darf laut
+Garmin nicht an andere weitergegeben werden. Deshalb holt ein Programm auf dem
+Windows-Rechner des Athleten die Dateien ab (`garmin-abgleich.cmd`, im Kern ein
+PowerShell-Skript): Es legt den Schlüssel dort verschlüsselt ab (DPAPI), richtet
+eine geplante Aufgabe ein und schickt alle zwei Stunden nur die neuen
+Originaldateien. Beim ersten Mal kommen 30 Tage, danach wird zwei Wochen
+zurückgeschaut. Der Schlüssel gilt höchstens ein Jahr; nimmt Garmin ihn nicht mehr
+an, steht das im Kalender. Noch einmal gestartet bietet das Programm an, den
+Schlüssel zu erneuern oder alles zu entfernen. Protokoll:
+`%LOCALAPPDATA%\Trainingsplaene\garmin-protokoll.txt`.
+
+**Apple Health.** Daraus lesen dürfen nur Apps auf dem iPhone. Die Seite richtet
+über einen Link die App „Health Auto Export“ ein, die Trainings mit Strecke und
+Puls als JSON schickt (`js/apple.js`). Automatisches Senden ist dort kostenpflichtig
+(Premium). iOS lässt sie nur arbeiten, während das iPhone entsperrt ist.
+
+**Anderes.** Jede App, die eine Datei an eine Adresse schicken kann.
+
 `js/aufbereitung.js` ist das Gegenstück zu `training/sync/fitproc.py` und
 `metrics.py` und muss dieselben Zahlen liefern, sonst zeigen die gemeinsamen
 Ansichten Verschiedenes. Wer dort etwas ändert, ändert es hier mit; ein Test
@@ -113,6 +146,13 @@ Plan, Aktivitäten und alles andere werden im Browser verschlüsselt
 Zeitpunkte sowie Anzahl, Art und Größe der Einträge, aber nicht den Inhalt.
 Passwörter kommen dort nie an.
 
+Eine Ausnahme ist das automatische Hochladen: Geräte können nicht so
+verschlüsseln, also sieht der Worker die Datei einen Augenblick lang, bevor er sie
+mit dem öffentlichen Schlüssel des Athleten versiegelt (ECDH P-256, AES-256-GCM).
+Gespeichert wird nur das Versiegelte; öffnen können es der Athlet und der Trainer.
+Mit der Adresse kann man nur einwerfen, nichts lesen. Im Fenster „Automatisch
+hochladen“ lässt sie sich wechseln oder abschalten.
+
 - Je Athlet ein zufälliger Datenschlüssel, zweimal verpackt: mit dem Passwort
   des Athleten und mit dem Trainerschlüssel. Der Trainerschlüssel ist mit dem
   Passwort des Trainers verpackt.
@@ -137,6 +177,8 @@ sieht den betrachteten Ausschnitt) und die Schriften von Google, wie bei
 
 - 90 MB je Zugang, mehr als 1500 Stunden Aufzeichnung. Die Datenbank fasst im
   Gratis-Tarif 500 MB und gehört auch dem Kalender.
+- Im Posteingang liegen höchstens 40 MB je Athlet, bis jemand die Seite öffnet.
+- Den Garmin-Abgleich gibt es nur für Windows.
 - Ändern zwei denselben Eintrag gleichzeitig, gewinnt der spätere.
 - Ohne Netz lässt sich nichts ansehen oder speichern.
 - Ein eigenes Backup gibt es nicht. Cloudflare kann die Datenbank auf jeden
@@ -155,6 +197,7 @@ neu erzeugt, sieht man Änderungen entsprechend später.
 
 Die Prüfungen laufen gegen den echten Worker-Code mit SQLite statt D1 und
 brauchen Node ab 22.13, für den Browserteil Playwright mit Chromium, für den
-Vergleich mit dem Python-Skript `garmin-fit-sdk`.
+Vergleich mit dem Python-Skript `garmin-fit-sdk`, für das Abgleich-Programm
+PowerShell. Was fehlt, wird übersprungen.
 
 Nach Änderungen an `kalender/worker/src` zusätzlich `npx.cmd wrangler deploy`.

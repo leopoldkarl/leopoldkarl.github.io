@@ -5,7 +5,7 @@
 // Summe. Der Trainer legt mit „+“ an, klickt zum Bearbeiten und zieht zum
 // Verschieben; der Athlet sieht dieselbe Ansicht ohne diese Handgriffe.
 
-import { h } from '../../training/js/charts.js';
+import { h, s } from '../../training/js/charts.js';
 import * as F from '../../training/js/format.js';
 import * as M from '../../training/js/model.js';
 import { catColor, segmented } from '../../training/js/ui.js';
@@ -29,6 +29,15 @@ export function kalenderwoche(montag) {
 /* ------------------------------------------------------------------ */
 /* Kästen                                                              */
 /* ------------------------------------------------------------------ */
+
+/** Zwei Blätter; beim Einfügen das vordere mit „+“. */
+const symbol = (einfuegen = false) => s('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+  s('path', { d: 'M10.5 5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h2' }),
+  s('rect', { x: 5.5, y: 5.5, width: 9, height: 9, rx: 1.5 }), einfuegen ? s('path', { d: 'M10 7.8v4.4M7.8 10h4.4' }) : null);
+
+const kopieKnopf = (titel, ctx, einheit) => (ctx.darfPlanen ? h('button', {
+  type: 'button', class: 'eh-kopie', title: 'Kopieren', 'aria-label': `„${titel}“ kopieren`, onclick: () => ctx.merke(einheit()),
+}, symbol()) : null);
 
 const werte = (klasse, teile) => h('span', { class: klasse }, teile.map((t) => h('span', { text: t })));
 
@@ -57,6 +66,7 @@ function einheitKarte(e, ctx, { ausfuehrlich = false } = {}) {
   b ? werte('eh-ist', ['Ist', ...istTeile(b), anderswo, abweichung(b)].filter(Boolean)) : null,
   e.text && (ausfuehrlich || istNotiz(e)) ? h('span', { class: 'eh-text', text: e.text }) : null,
   uebungen?.length ? h('span', { class: 'eh-text', text: uebungen.map((u) => [u.name, satzText(u)].filter(Boolean).join(' ')).join('\n') }) : null),
+  kopieKnopf(e.titel, ctx, () => e),
   haken(e, ctx, { z, akts, erl }));
 }
 
@@ -71,10 +81,17 @@ function haken(e, ctx, { z, akts, erl }) {
   });
 }
 
-function aktKarte(a) {
-  return h('a', { class: 'ak', href: `#/a/${encodeURIComponent(a.id)}`, style: { borderLeftColor: catColor(a.cat) }, title: 'Nicht geplant' },
+/** Eine Aktivität als Vorlage für eine Einheit: gleich lang, gleich weit. */
+const alsEinheit = (a) => ({
+  sport: a.cat, titel: a.name, min: Math.round((a.moving || a.elapsed || 0) / 60) || null,
+  km: a.cat !== 'strength' && a.dist ? Math.round(a.dist / 100) / 10 || null : null, int: null, text: null,
+});
+
+function aktKarte(a, ctx) {
+  return h('div', { class: 'ak-rahmen' }, h('a', { class: 'ak', href: `#/a/${encodeURIComponent(a.id)}`, style: { borderLeftColor: catColor(a.cat) }, title: 'Nicht geplant' },
     h('span', { class: 'eh-titel', text: a.name }),
-    werte('eh-soll', istTeile({ sek: a.moving || a.elapsed || 0, dist: a.cat === 'strength' ? 0 : a.dist || 0 })));
+    werte('eh-soll', istTeile({ sek: a.moving || a.elapsed || 0, dist: a.cat === 'strength' ? 0 : a.dist || 0 }))),
+  kopieKnopf(a.name, ctx, () => alsEinheit(a)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,16 +159,20 @@ function tagZelle(d, ctx, nachTag, { monat, ausfuehrlich }) {
   if (key === ctx.heute) klassen.push('heute');
   if (monat != null && d.getMonth() !== monat) klassen.push('aussen');
   if (!t.plan.length && !t.frei.length) klassen.push('leer');
-  const plus = ctx.darfPlanen ? h('button', {
+  const einfuegen = ctx.darfPlanen && ctx.gemerkt ? h('button', {
+    type: 'button', class: 'kal-plus einfuegen', title: `„${ctx.gemerkt.titel}“ hier einfügen`, 'aria-label': `„${ctx.gemerkt.titel}“ am ${F.dateLong(key)} einfügen`,
+    onclick: () => ctx.fuegeEinheitEin(key),
+  }, symbol(true)) : null;
+  const plus = ctx.darfPlanen && !einfuegen ? h('button', {
     type: 'button', class: 'kal-plus', text: '+', title: 'Einheit eintragen', 'aria-label': `Einheit am ${F.dateLong(key)} eintragen`,
     onclick: () => ctx.neu(key),
   }) : null;
   const zelle = h('div', { class: klassen.join(' '), dataset: { tag: key } },
     h('div', { class: 'kal-tagkopf' },
       h('span', { class: 'kal-wt', text: WOCHENTAGE[(d.getDay() + 6) % 7] }),
-      h('span', { class: 'kal-num' }, `${d.getDate()}.`, d.getDate() === 1 ? h('span', { class: 'kal-mon', text: ` ${F.MON[d.getMonth()]}` }) : null), plus),
+      h('span', { class: 'kal-num' }, `${d.getDate()}.`, d.getDate() === 1 ? h('span', { class: 'kal-mon', text: ` ${F.MON[d.getMonth()]}` }) : null), einfuegen || plus),
     h('div', { class: 'kal-inhalt' },
-      t.plan.map((e) => einheitKarte(e, ctx, { ausfuehrlich })), t.frei.map(aktKarte)));
+      t.plan.map((e) => einheitKarte(e, ctx, { ausfuehrlich })), t.frei.map((a) => aktKarte(a, ctx))));
   if (ctx.darfPlanen) ziehziel(zelle, key, ctx);
   return zelle;
 }
@@ -186,7 +207,7 @@ function ziehziel(zelle, key, ctx) {
 /**
  * ctx: { model, einheiten, zuordnung, erledigt, heute, darfPlanen, prefs, ablage,
  *        oeffne(einheit), hake(einheit), neu(tag), verschiebe(id, tag, kopie), kopiere(montag, einheiten),
- *        fuegeEin(montag), hochladen(), zeichne() }
+ *        fuegeEin(montag), gemerkt, merke(einheit | null), fuegeEinheitEin(tag), hochladen(), zeichne() }
  */
 export function renderKalender(root, ctx) {
   const heute = F.localDate(ctx.heute);
@@ -228,6 +249,12 @@ export function renderKalender(root, ctx) {
       }, 'Ansicht'),
       h('button', { type: 'button', class: 'btn hochladen', text: 'Aktivität hochladen', onclick: () => ctx.hochladen() }))));
 
+  if (ctx.darfPlanen && ctx.gemerkt) {
+    root.append(h('div', { class: 'kal-gemerkt', role: 'status' },
+      h('span', { class: 'sport-dot', style: { background: catColor(ctx.gemerkt.sport) } }),
+      h('span', {}, h('b', { text: ctx.gemerkt.titel }), ' kopiert. Mit ', h('span', { class: 'kal-symbol' }, symbol(true)), ' beim gewünschten Tag einfügen, auch mehrmals.'),
+      h('button', { type: 'button', class: 'mini-btn', text: 'Fertig', onclick: () => ctx.merke(null) })));
+  }
   root.append(h('div', { class: `kal ${ansicht}` },
     h('div', { class: 'kal-kopf', 'aria-hidden': 'true' }, WOCHENTAGE.map((w) => h('div', { text: w })), h('div', { text: 'Woche' })),
     wochen.map((m) => h('section', { class: 'kal-woche' },

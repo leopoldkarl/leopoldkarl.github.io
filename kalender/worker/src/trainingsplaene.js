@@ -22,6 +22,19 @@
 //   POST /a/<athlet>/eintraege         { setze: [[art, id, daten], …], loesche: [[art, id], …] }
 //   GET  /a/<athlet>/detail/<id>       Verlaufsdaten einer Aktivität
 //
+// Posteingang, für Geräte, die Aktivitäten von selbst schicken:
+//   POST /eingang/<einwurf>            Datei einwerfen (Inhalt = Rumpf der Anfrage)
+//   GET  /eingang/<einwurf>[?hinweis=schluessel]   Lebenszeichen; der Hinweis erscheint auf der Seite
+//   GET  /a/<athlet>/eingang           { einwurf, liste }
+//   GET  /a/<athlet>/eingang/<id>/<teil>
+//   POST /a/<athlet>/eingang           { einwurf: { hash, pub } | null } oder { fertig, unlesbar }
+//
+// Die Adresse mit <einwurf> ist ein Briefschlitz: wer sie kennt, kann etwas
+// hineinwerfen, aber nichts lesen. Was ankommt, versiegelt der Worker sofort
+// mit dem öffentlichen Schlüssel des Athleten; öffnen kann es nur der Browser
+// des Athleten oder des Trainers. Anders als sonst sieht der Server den Inhalt
+// dabei einen Augenblick lang, gespeichert wird er nicht.
+//
 // Passwörter kommen hier nie an. Der Browser leitet aus dem Passwort zwei
 // Schlüssel ab (js/krypto.js): einen zum Anmelden und einen, der den
 // Datenschlüssel auspackt. Gespeichert ist nur der SHA-256 des ersten — wer
@@ -37,8 +50,12 @@ const MAX_ZEICHEN = 1_500_000;                   // je Anfrage; D1: 2 MB je Wert
 // Je Athlet. Die Datenbank fasst im Gratis-Tarif 500 MB und gehört auch dem
 // Kalender: niemand soll sie mit einem großen Import füllen können.
 const KONTINGENT = 90_000_000;
+const MAX_EINWURF = 12_000_000;                  // Bytes je Datei
+const MAX_EINGANG = 40_000_000;                  // Zeichen je Athlet, die auf Abholung warten
+const TEIL = 1_500_000;                          // Zeichen je Zeile; durch 4 teilbar (Base64)
 const SEITE = 300;                               // Einträge je Antwort; muss > MAX_EINTRAEGE sein
 const TAG = 86_400_000;
+const HINWEISE = new Set(['schluessel']);         // Garmin nimmt den Schlüssel des Athleten nicht mehr an
 
 // Fehlversuche je Viertelstunde, nach Art des Zählers
 const FENSTER = 15 * 60_000;
@@ -80,6 +97,32 @@ const TABELLEN = [
      k   TEXT PRIMARY KEY,
      n   INTEGER NOT NULL,
      bis INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS tp_einwurf (
+     athlet    TEXT PRIMARY KEY,
+     hash      TEXT NOT NULL UNIQUE,
+     pub       TEXT NOT NULL,
+     angelegt  TEXT NOT NULL,
+     gemeldet  TEXT,
+     geliefert TEXT,
+     hinweis   TEXT
+   )`,
+  `CREATE TABLE IF NOT EXISTS tp_eingang (
+     athlet   TEXT NOT NULL,
+     id       TEXT NOT NULL,
+     teil     INTEGER NOT NULL,
+     teile    INTEGER NOT NULL,
+     zeit     TEXT NOT NULL,
+     unlesbar INTEGER NOT NULL DEFAULT 0,
+     daten    TEXT NOT NULL,
+     PRIMARY KEY (athlet, id, teil)
+   )`,
+  // Was schon einmal kam: manche Apps schicken dieselben zwei Tage immer wieder.
+  `CREATE TABLE IF NOT EXISTS tp_eingang_marke (
+     athlet TEXT NOT NULL,
+     marke  TEXT NOT NULL,
+     bis    INTEGER NOT NULL,
+     PRIMARY KEY (athlet, marke)
    )`,
 ];
 
@@ -308,6 +351,9 @@ async function nutzerLoeschen(env, id) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM tp_sitzung WHERE nutzer = ?1').bind(id),
     env.DB.prepare('DELETE FROM tp_eintrag WHERE athlet = ?1').bind(id),
+    env.DB.prepare('DELETE FROM tp_einwurf WHERE athlet = ?1').bind(id),
+    env.DB.prepare('DELETE FROM tp_eingang WHERE athlet = ?1').bind(id),
+    env.DB.prepare('DELETE FROM tp_eingang_marke WHERE athlet = ?1').bind(id),
     env.DB.prepare("DELETE FROM tp_nutzer WHERE id = ?1 AND rolle = 'athlet'").bind(id),
   ]);
   return { ok: true };
@@ -323,13 +369,17 @@ async function nutzerLoeschen(env, id) {
  * Seite endet deshalb immer an einer Standgrenze, nie mitten in einer Anfrage.
  */
 async function eintraegeLesen(env, athlet, seit) {
-  const [kopf, liste] = await env.DB.batch([
+  const [kopf, liste, eingang] = await env.DB.batch([
     env.DB.prepare('SELECT rev FROM tp_nutzer WHERE id = ?1').bind(athlet),
     env.DB.prepare(
       `SELECT art, id, rev, daten FROM tp_eintrag
         WHERE athlet = ?1 AND rev > ?2 AND art <> 'detail' AND (daten IS NOT NULL OR ?2 > 0)
         ORDER BY rev LIMIT ?3`,
     ).bind(athlet, seit, SEITE + 1),
+    env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM tp_eingang WHERE athlet = ?1 AND teil = 0 AND unlesbar = 0) AS n,
+              (SELECT hinweis FROM tp_einwurf WHERE athlet = ?1) AS hinweis`,
+    ).bind(athlet),
   ]);
   let rows = liste.results;
   let rev = kopf.results[0].rev;
@@ -339,7 +389,7 @@ async function eintraegeLesen(env, athlet, seit) {
     rows = rows.filter((r) => r.rev < rest);
     rev = rows[rows.length - 1].rev;
   }
-  return { rev, weiter, eintraege: rows.map((r) => [r.art, r.id, r.daten]) };
+  return { rev, weiter, eingang: eingang.results[0].n, hinweis: eingang.results[0].hinweis, eintraege: rows.map((r) => [r.art, r.id, r.daten]) };
 }
 
 async function eintraegeSchreiben(request, env, ich, athlet, belegt) {
@@ -396,6 +446,135 @@ async function detailLesen(env, athlet, id) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Posteingang                                                         */
+/* ------------------------------------------------------------------ */
+
+const vonB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** Base64 ohne Umweg über Zeichenketten, wo die Laufzeit es kann. */
+function b64gross(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/**
+ * Für den Besitzer des privaten Schlüssels verschließen: einmaliges
+ * Schlüsselpaar, ECDH (P-256), HKDF, AES-256-GCM. Gegenstück: oeffnen() in
+ * trainingsplaene/js/krypto.js.
+ */
+async function versiegeln(pub, bytes, bindung) {
+  const kurve = { name: 'ECDH', namedCurve: 'P-256' };
+  const empfaenger = await crypto.subtle.importKey('raw', vonB64(pub), kurve, false, []);
+  const paar = await crypto.subtle.generateKey(kurve, true, ['deriveBits']);
+  const meins = new Uint8Array(await crypto.subtle.exportKey('raw', paar.publicKey));
+  const geteilt = await crypto.subtle.deriveBits({ name: 'ECDH', public: empfaenger }, paar.privateKey, 256);
+  const hkdf = await crypto.subtle.importKey('raw', geteilt, 'HKDF', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: meins, info: enc.encode('tp1|eingang') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt'],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(bindung) }, k, bytes));
+  const out = new Uint8Array(meins.length + iv.length + ct.length);
+  out.set(meins);
+  out.set(iv, meins.length);
+  out.set(ct, meins.length + iv.length);
+  return out;
+}
+
+/** Kennzeichen eines Inhalts. Länge, Anfang und Ende genügen und sparen Rechenzeit. */
+async function kennzeichen(env, athlet, bytes) {
+  const rand = 65_536;
+  const probe = new Uint8Array(Math.min(bytes.length, 2 * rand));
+  probe.set(bytes.subarray(0, rand));
+  if (bytes.length > rand) probe.set(bytes.subarray(Math.max(rand, bytes.length - rand)), rand);
+  const summe = hex(await crypto.subtle.digest('SHA-256', probe));
+  return b64url((await hmac(env.API_TOKEN, `tp-eingang|${athlet}|${bytes.length}|${summe}`)).slice(0, 18));
+}
+
+async function einwerfen(request, env, einwurf, hinweis) {
+  const ziel = await env.DB.prepare('SELECT athlet, pub FROM tp_einwurf WHERE hash = ?1').bind(await sha256(`tp-einwurf|${einwurf}`)).first();
+  if (!ziel) throw new Abbruch(404, 'Diese Adresse gibt es nicht mehr.');
+  const { athlet } = ziel;
+  const jetzt = new Date();
+  const gemeldet = env.DB.prepare('UPDATE tp_einwurf SET gemeldet = ?2 WHERE athlet = ?1').bind(athlet, jetzt.toISOString());
+  if (request.method === 'GET') {
+    await env.DB.prepare('UPDATE tp_einwurf SET gemeldet = ?2, hinweis = ?3 WHERE athlet = ?1')
+      .bind(athlet, jetzt.toISOString(), HINWEISE.has(hinweis) ? hinweis : null).run();
+    return { ok: true };
+  }
+  if (request.method !== 'POST') throw new Abbruch(405, 'Methode nicht erlaubt.');
+
+  const zuGross = new Abbruch(413, 'Datei zu groß.');
+  if (Number(request.headers.get('Content-Length') || 0) > MAX_EINWURF) throw zuGross;
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > MAX_EINWURF) throw zuGross;
+  // Eine Meldung ohne Trainings ist keine Lieferung.
+  if (bytes.length < 400 && !new TextDecoder().decode(bytes).includes('"start"')) { await gemeldet.run(); return { ok: true, neu: false }; }
+
+  const marke = await kennzeichen(env, athlet, bytes);
+  const [kannte, wartend] = await env.DB.batch([
+    env.DB.prepare('SELECT 1 AS da FROM tp_eingang_marke WHERE athlet = ?1 AND marke = ?2').bind(athlet, marke),
+    env.DB.prepare('SELECT COALESCE(SUM(LENGTH(daten)), 0) AS n FROM tp_eingang WHERE athlet = ?1').bind(athlet),
+  ]);
+  if (kannte.results.length) { await gemeldet.run(); return { ok: true, neu: false }; }
+  if (wartend.results[0].n + bytes.length * 1.4 > MAX_EINGANG) throw new Abbruch(507, 'Der Posteingang ist voll. Bitte die Trainingspläne einmal öffnen.');
+
+  const id = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  const daten = b64gross(await versiegeln(ziel.pub, bytes, `tp1|eingang|${athlet}|${id}`));
+  const teile = Math.ceil(daten.length / TEIL);
+  await env.DB.batch([
+    ...Array.from({ length: teile }, (_, i) => env.DB.prepare(
+      'INSERT INTO tp_eingang (athlet, id, teil, teile, zeit, daten) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+    ).bind(athlet, id, i, teile, jetzt.toISOString(), daten.slice(i * TEIL, (i + 1) * TEIL))),
+    env.DB.prepare('DELETE FROM tp_eingang_marke WHERE athlet = ?1 AND bis <= ?2').bind(athlet, jetzt.getTime()),
+    env.DB.prepare('INSERT INTO tp_eingang_marke (athlet, marke, bis) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING')
+      .bind(athlet, marke, jetzt.getTime() + 30 * TAG),
+    env.DB.prepare('UPDATE tp_einwurf SET gemeldet = ?2, geliefert = ?2 WHERE athlet = ?1').bind(athlet, jetzt.toISOString()),
+  ]);
+  return { ok: true, neu: true };
+}
+
+async function eingangListe(env, athlet) {
+  const [einwurf, liste] = await env.DB.batch([
+    env.DB.prepare('SELECT angelegt, gemeldet, geliefert, hinweis FROM tp_einwurf WHERE athlet = ?1').bind(athlet),
+    env.DB.prepare('SELECT id, teile, zeit, unlesbar FROM tp_eingang WHERE athlet = ?1 AND teil = 0 ORDER BY zeit LIMIT 200').bind(athlet),
+  ]);
+  return { einwurf: einwurf.results[0] || null, liste: liste.results };
+}
+
+async function eingangTeil(env, athlet, id, teil) {
+  const row = await env.DB.prepare('SELECT daten FROM tp_eingang WHERE athlet = ?1 AND id = ?2 AND teil = ?3').bind(athlet, id, teil).first();
+  if (!row) throw new Abbruch(404, 'Schon abgeholt.');
+  return { daten: row.daten };
+}
+
+async function eingangAendern(request, env, athlet) {
+  const body = await jsonBody(request);
+  if (body?.einwurf !== undefined) {
+    const e = body.einwurf;
+    if (e && (!/^[0-9a-f]{64}$/.test(e.hash) || !istB64(e.pub, 100))) throw new Abbruch(400, 'Adresse unvollständig.');
+    // Mit einer neuen Adresse gilt auch ein neuer Schlüssel: Altes wäre nicht mehr zu öffnen.
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM tp_einwurf WHERE athlet = ?1').bind(athlet),
+      env.DB.prepare('DELETE FROM tp_eingang WHERE athlet = ?1').bind(athlet),
+      env.DB.prepare('DELETE FROM tp_eingang_marke WHERE athlet = ?1').bind(athlet),
+      ...(e ? [env.DB.prepare('INSERT INTO tp_einwurf (athlet, hash, pub, angelegt) VALUES (?1, ?2, ?3, ?4)').bind(athlet, e.hash, e.pub, new Date().toISOString())] : []),
+    ]);
+    return { ok: true };
+  }
+  const ids = (v) => (Array.isArray(v) ? v : []).filter(istId);
+  const fertig = ids(body?.fertig); const unlesbar = ids(body?.unlesbar);
+  if (!fertig.length && !unlesbar.length) throw new Abbruch(400, 'Nichts zu tun.');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM tp_eingang WHERE athlet = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(athlet, JSON.stringify(fertig)),
+    env.DB.prepare('UPDATE tp_eingang SET unlesbar = 1 WHERE athlet = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(athlet, JSON.stringify(unlesbar)),
+  ]);
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------------ */
 /* Verteiler                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -410,6 +589,9 @@ async function verteile(request, env, url) {
   if (weg === 'POST /einrichten') return einrichten(request, env);
   if (weg === 'GET /salz') return salzFuer(env, url.searchParams.get('name'));
   if (weg === 'POST /anmelden') return anmelden(request, env);
+
+  const einwurf = /^\/eingang\/([A-Za-z0-9_-]{43})$/.exec(pfad);
+  if (einwurf) return einwerfen(request, env, einwurf[1], url.searchParams.get('hinweis'));
 
   // Ab hier nur noch angemeldet.
   const ich = await wer(request, env);
@@ -432,13 +614,19 @@ async function verteile(request, env, url) {
     }
   }
 
-  const a = /^\/a\/([A-Za-z0-9_-]{1,64})\/(eintraege|detail\/([A-Za-z0-9_-]{1,64}))$/.exec(pfad);
+  const a = /^\/a\/([A-Za-z0-9_-]{1,64})\/(eintraege|detail\/([A-Za-z0-9_-]{1,64})|eingang(?:\/([A-Za-z0-9_-]{1,64})\/(\d{1,2}))?)$/.exec(pfad);
   if (a) {
     const athlet = a[1];
     // Fremde und unbekannte Kennungen gleich beantworten.
     if (ich.rolle !== 'trainer' && ich.id !== athlet) throw new Abbruch(403, 'Kein Zugriff.');
     const n = await env.DB.prepare("SELECT belegt FROM tp_nutzer WHERE id = ?1 AND rolle = 'athlet'").bind(athlet).first();
     if (!n) throw new Abbruch(404, 'Diesen Zugang gibt es nicht.');
+    if (a[2].startsWith('eingang')) {
+      if (a[4]) { if (request.method === 'GET') return eingangTeil(env, athlet, a[4], Number(a[5])); }
+      else if (request.method === 'GET') return eingangListe(env, athlet);
+      else if (request.method === 'POST') return eingangAendern(request, env, athlet);
+      throw new Abbruch(405, 'Methode nicht erlaubt.');
+    }
     if (a[3] && request.method === 'GET') return detailLesen(env, athlet, a[3]);
     if (!a[3] && request.method === 'GET') {
       const seit = Number(url.searchParams.get('seit') || 0);

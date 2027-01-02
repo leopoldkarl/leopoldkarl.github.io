@@ -7,7 +7,7 @@
 //   zu       Verknüpfung von Hand, je Aktivität: { e: Einheit | null }
 //   erl      von Hand erledigt, je Einheit: { min, km, uebungen }; was fehlt, war
 //            wie geplant. Bei einer Aktivität ohne Einheit nur { uebungen }
-//   profil   Schwellenwerte
+//   profil   main: Schwellenwerte; automatik, geloescht: siehe eingang.js
 //   rekorde  eigene Bestleistungen, verworfene Werte, Ziele
 //
 // Geändert wird zuerst hier und dann auf dem Server; lehnt der ab oder fehlt
@@ -27,6 +27,8 @@ export class Bestand {
     this.token = token;
     this.werte = { plan: new Map(), akt: new Map(), zu: new Map(), erl: new Map(), profil: new Map(), rekorde: new Map() };
     this.rev = 0;
+    this.eingang = 0;                  // wartende Lieferungen, siehe eingang.js
+    this.hinweis = null;               // 'schluessel': Garmin nimmt ihn nicht mehr an
     this.details = new Map();
     this.hoerer = new Set();
     this.kette = Promise.resolve();    // Schreiben und Nachsehen nacheinander
@@ -58,6 +60,8 @@ export class Bestand {
         arten.add(art);
       }
       this.rev = r.rev;
+      this.eingang = r.eingang || 0;
+      this.hinweis = r.hinweis || null;
       weiter = r.weiter;
     }
     this.melde(arten, false);

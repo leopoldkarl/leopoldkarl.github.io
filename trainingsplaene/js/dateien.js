@@ -2,10 +2,11 @@
 //
 // Erkannt wird am Inhalt, nicht an der Endung: FIT, GPX, TCX, dazu ZIP (so
 // liefert Garmin Connect das Original) und gzip (so liegt es im Strava-Archiv),
-// auch ineinander.
+// auch ineinander, und JSON aus Apple Health (apple.js).
 
 import { leseFit, KeineAktivitaet } from './fit.js';
 import { leseXml } from './gpx.js';
+import { leseJson } from './apple.js';
 import { aufbereiten, standardname } from './aufbereitung.js';
 
 const MAX_TIEFE = 4;
@@ -57,7 +58,7 @@ async function* nachrichten(name, b, tiefe = 0) {
   if (beginnt(b, 0x50, 0x4B, 3, 4)) {
     if (tiefe >= MAX_TIEFE) return;
     for (const e of zipListe(b)) {
-      if (!/\.(fit|tcx|gpx|zip|gz)$/i.test(e.name)) continue;
+      if (!/\.(fit|tcx|gpx|json|zip|gz)$/i.test(e.name)) continue;
       try { yield* nachrichten(e.name, await e.lesen(), tiefe + 1); }
       catch (fehler) { yield { fehler }; }
     }
@@ -68,6 +69,10 @@ async function* nachrichten(name, b, tiefe = 0) {
   const anfang = new TextDecoder().decode(b.subarray(0, 400)).replace(/^\uFEFF/, '').trimStart();
   if (anfang.startsWith('<')) {
     for (const msgs of leseXml(new TextDecoder().decode(b).replace(/^\uFEFF/, '').trimStart())) yield { msgs };
+    return;
+  }
+  if (anfang.startsWith('{')) {
+    for (const msgs of leseJson(new TextDecoder().decode(b).replace(/^\uFEFF/, ''))) yield { msgs };
     return;
   }
   throw new KeineAktivitaet('kein bekanntes Format (FIT, TCX, GPX oder ZIP)');

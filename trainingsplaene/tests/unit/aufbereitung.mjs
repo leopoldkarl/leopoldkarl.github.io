@@ -16,6 +16,10 @@ import { leseFit, KeineAktivitaet } from '../../js/fit.js';
 import { aufbereiten, standardname } from '../../js/aufbereitung.js';
 import { aktivitaet, fitDatei, zip } from '../_fit-schreiben.mjs';
 import { aktivitaeten } from '../../js/dateien.js';
+import { leseZeit, appleLink } from '../../js/apple.js';
+import { besser, doppelt } from '../../js/uebernehmen.js';
+import { sportart } from '../../js/gpx.js';
+import { training, lieferung, zeit } from '../_apple.mjs';
 import { t, fertig } from '../_pruefung.mjs';
 
 const eine = (o) => { const r = aufbereiten(leseFit(aktivitaet(o))); assert.equal(r.length, 1); return r[0]; };
@@ -128,6 +132,75 @@ await t('Triathlon: jede Disziplin für sich, Wechselzonen bleiben weg', async (
   for await (const r of aktivitaeten([new File([datei], 'triathlon.fit')])) out.push(r);
   assert.deepEqual(out[0].akt.map(({ summ }) => [summ.name, summ.dist, summ.multisport]),
     [['Schwimmen am Morgen', 1500, true], ['Morgenradfahrt', 40000, true], ['Morgenlauf', 10000, true]]);
+});
+
+const ausApple = async (text) => {
+  const out = [];
+  for await (const r of aktivitaeten([new File([text], 'lieferung')])) out.push(r);
+  return out;
+};
+
+await t('Apple Health: Lauf mit Strecke, Puls, Distanz und Ortszeit', async () => {
+  const [{ akt: [a] }] = await ausApple(lieferung(training({ name: 'Outdoor Run', start: '2027-01-05T07:10', min: 50, km: 9, hf: 146, mehr: { stepCadence: { qty: 172, units: 'count/min' }, elevationUp: { qty: 120, units: 'ft' } } })));
+  const s = a.summ;
+  assert.deepEqual([s.id, s.start, s.tz, s.cat, s.name], ['20270105T071000', '2027-01-05T07:10:00', 60, 'run', 'Morgenlauf']);
+  assert.deepEqual([s.dist, s.moving, s.elapsed, s.hr_avg, s.hr_max, s.cad_avg, s.kcal, s.ascent], [9000, 3000, 3000, 146, 161, 172, 450, 37]);
+  assert.equal(s.gps, true);
+  assert.ok(Math.abs(s.best[5000] - 5000 / 3) < 3, `5 km: ${s.best[5000]}`);
+  assert.equal(Object.values(s.h_hr).length > 0, true);
+  assert.equal(a.detail.splits.length, 9);
+  assert.ok(a.detail.streams.hr.every((x) => x >= 146 && x <= 147));
+});
+
+await t('Apple Health: ohne Strecke (Laufband, Kraft), Zirkel und Meilen', async () => {
+  const t0 = Date.parse('2027-01-06T18:00:00+01:00') / 1000;
+  const weg = Array.from({ length: 30 }, (_, i) => ({ date: zeit(t0 + i * 60), qty: 0.1, units: 'mi' }));
+  const [{ akt: lauf }, { akt: kraft }, { akt: yoga }] = await ausApple(lieferung(
+    training({ name: 'Indoor Run', start: '2027-01-06T18:00', min: 30, km: 4.828, route: false, location: 'Indoor', mehr: { distance: { qty: 3, units: 'mi' }, walkingAndRunningDistance: weg } }),
+    training({ name: 'Traditional Strength Training', start: '2027-01-06T19:00', min: 42, location: 'Indoor', hf: 110 }),
+    training({ name: 'Yoga', start: '2027-01-06T20:00', min: 20, location: 'Indoor', hf: 80, mehr: { heartRateData: [] } })));
+  assert.deepEqual([lauf[0].summ.cat, lauf[0].summ.sub, lauf[0].summ.dist, lauf[0].summ.moving], ['run', 'treadmill', 4828, 1800]);
+  assert.ok(Math.abs(lauf[0].summ.best[1000] - 1800 / 4.828) < 12);
+  assert.deepEqual([kraft[0].summ.cat, kraft[0].summ.name, kraft[0].summ.hr_avg, kraft[0].summ.dist], ['strength', 'Krafttraining am Abend', 110, undefined]);
+  assert.deepEqual([yoga[0].summ.cat, yoga[0].summ.name, yoga[0].summ.moving], ['other', 'Yoga', 1200]);
+});
+
+await t('Apple Health: leere und fremde Lieferungen werden gemeldet', async () => {
+  assert.match((await ausApple(lieferung()))[0].fehler, /keine Trainings/);
+  assert.match((await ausApple('{"data":{"metrics":[]}}'))[0].fehler, /keine Trainings/);
+  assert.match((await ausApple('{"data":{"workouts":[{"name":"x"}]}}'))[0].fehler, /Version 2/);
+  assert.match((await ausApple('{"data":'))[0].fehler, /beschädigt/);
+});
+
+await t('Apple-Zeiten: mit Versatz, AM/PM und ohne Zone', () => {
+  assert.deepEqual(leseZeit('2024-02-06 07:00:00 -0800'), { t: Date.parse('2024-02-06T15:00:00Z') / 1000, versatz: -480 });
+  assert.deepEqual(leseZeit('2024-02-06 7:05:09\u202fPM +0530'), { t: Date.parse('2024-02-06T13:35:09Z') / 1000, versatz: 330 });
+  assert.equal(leseZeit('2024-02-06 12:00:00 AM +0000').t, Date.parse('2024-02-06T00:00:00Z') / 1000);
+  assert.equal(leseZeit('gestern'), null);
+});
+
+await t('Der Link für Health Auto Export: Datenart und Format vor ihren Einstellungen, Adresse kodiert', () => {
+  const l = appleLink('https://s.test/tp/eingang/a_b-c');
+  assert.ok(l.startsWith('com.HealthExport://automation?url=https%3A%2F%2Fs.test%2Ftp%2Feingang%2Fa_b-c&name=Trainingsplaene&datatype=workouts&format=json&'));
+  for (const x of ['includeroutes=true', 'includeworkoutmetadata=true', 'workoutsmetadatainterval=seconds', 'enabled=true', 'exportversion=v2']) assert.ok(l.includes(`&${x}`), x);
+});
+
+await t('Dieselbe Aktivität aus besserer Quelle ersetzt die ärmere, nie umgekehrt', async () => {
+  const [{ akt: [arm] }, { akt: [reich] }] = await ausApple(lieferung(
+    training({ name: 'Run', start: '2027-01-05T07:10', min: 50, km: 9, route: false, mehr: { heartRateData: [], heartRate: undefined } }),
+    training({ name: 'Run', start: '2027-01-05T07:10', min: 50, km: 9 })));
+  assert.equal(doppelt(reich.summ, [arm.summ]), arm.summ);
+  assert.equal(besser(reich.summ, arm.summ), true);
+  assert.equal(besser(arm.summ, reich.summ), false);
+  assert.equal(besser(reich.summ, reich.summ), false);
+  assert.equal(besser(reich.summ, { ...arm.summ, sets: 3 }), false);          // ginge verloren
+  assert.equal(besser(reich.summ, { ...arm.summ, elapsed: 1500 }), false);    // nicht dieselbe
+});
+
+await t('Sportarten aus freien Bezeichnungen', () => {
+  const s = (n) => sportart(n, [])[0];
+  assert.deepEqual(['Traditional Strength Training', 'Skilanglauf', 'Outdoor Cycle', 'Radfahren (Innen)', 'Outdoor-Lauf', 'Pool Swim', 'Wandern', 'Gehen', '9', 'Pilates'].map(s),
+    ['training', 'cross_country_skiing', 'cycling', 'cycling', 'running', 'swimming', 'hiking', 'walking', 'running', 'generic']);
 });
 
 await t('ZIP, gzip und mehrere Dateien auf einmal', async () => {

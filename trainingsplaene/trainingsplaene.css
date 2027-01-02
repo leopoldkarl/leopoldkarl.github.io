@@ -49,7 +49,15 @@ textarea { font: inherit; color: inherit; }
   background: var(--surface); color: var(--muted); font-weight: 700; line-height: 1; cursor: pointer; opacity: 0;
 }
 .kal-plus:hover { color: var(--text); background: var(--surface-2); }
-.kal-tag:hover .kal-plus, .kal-plus:focus-visible { opacity: 1; }
+.kal-tag:hover .kal-plus, .kal-plus:focus-visible, .kal-plus.einfuegen { opacity: 1; }
+.kal-plus.einfuegen { padding: 0.2rem; color: #fff; background: var(--accent-2); border-color: var(--accent-2); }
+.kal-plus.einfuegen:hover { color: #fff; background: color-mix(in srgb, var(--accent-2) 85%, #000); }
+.kal-gemerkt {
+  position: sticky; top: 3.8rem; z-index: 5; display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.6rem; padding: 0.5rem 0.8rem;
+  border: 1px solid var(--accent-2); border-radius: 10px; background: var(--surface); font-size: 0.9rem;
+}
+.kal-gemerkt .mini-btn { margin-left: auto; flex: none; }
+.kal-symbol { display: inline-block; width: 1.05rem; height: 1.05rem; vertical-align: -0.2rem; color: var(--accent-2); }
 @media (hover: none) { .kal-plus { opacity: 0.75; } }
 .kal-inhalt { display: flex; flex-direction: column; gap: 0.3rem; }
 
@@ -59,14 +67,28 @@ textarea { font: inherit; color: inherit; }
   background: var(--surface); color: var(--text); font-size: 0.8rem; line-height: 1.3;
 }
 .eh { display: block; position: relative; padding: 0; }
-.eh-knopf { display: flex; flex-direction: column; gap: 0.05rem; padding: 0.28rem 0.4rem 0.32rem; border-radius: 4px; }
+.eh-knopf { padding: 0.28rem 0.4rem 0.32rem; border-radius: 4px; }
+.eh-titel { display: block; }
+.ak-rahmen { position: relative; display: flex; }
+.ak { display: block; }
+/* Symbole rechts oben. Der Titel fließt um sie herum: nur die erste Zeile wird kürzer. */
+.eh, .ak-rahmen { --breite: 1.15rem; --n: 0; }
+.eh:has(> .eh-kopie), .eh:has(> .eh-zeichen, > .eh-haken), .ak-rahmen:has(> .eh-kopie) { --n: 1; }
+.eh:has(> .eh-kopie):has(> .eh-zeichen, > .eh-haken) { --n: 2; }
+.eh-knopf::before, .ak::before { content: ""; float: right; width: calc(var(--n) * (var(--breite) + 0.2rem)); height: calc(var(--breite) - 0.2rem); }
+.eh-kopie {
+  position: absolute; top: 0.25rem; right: 0.35rem; width: var(--breite); height: var(--breite); padding: 0.1rem; border: 0; border-radius: 4px;
+  background: none; color: var(--muted); cursor: pointer; opacity: 0.7;
+}
+.eh:has(> .eh-zeichen, > .eh-haken) > .eh-kopie { right: calc(0.35rem + var(--breite) + 0.25rem); }
+.eh-kopie svg, .kal-plus svg, .kal-symbol svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.eh-kopie:hover { opacity: 1; color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
 .eh:hover, .ak:hover { box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12); text-decoration: none; }
-.eh-knopf:focus-visible, .eh-haken:focus-visible, .ak:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.eh-knopf:focus-visible, .eh-haken:focus-visible, .eh-kopie:focus-visible, .ak:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .eh.zieht { opacity: 0.45; }
 .eh-titel { font-weight: 600; min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
-.eh:has(> .eh-zeichen, > .eh-haken) .eh-titel { padding-right: 1.25rem; }
-.kal.monat .eh-titel { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.eh-zeichen, .eh-haken { position: absolute; top: 0.28rem; right: 0.35rem; width: 1.1rem; height: 1.1rem; line-height: 1.1rem; text-align: center; font-weight: 700; }
+.kal.monat .eh-titel { max-height: 2.6em; overflow: clip; }        /* zwei Zeilen; „clip“, damit der Titel weiter umfließt */
+.eh-zeichen, .eh-haken { position: absolute; top: 0.28rem; right: 0.35rem; width: var(--breite); height: var(--breite); line-height: var(--breite); text-align: center; font-weight: 700; }
 .eh-haken {
   padding: 0; border: 1.5px solid var(--muted); border-radius: 5px; background: var(--surface); color: var(--surface);
   font-size: 0.78rem; line-height: 0.9rem; cursor: pointer;
@@ -78,7 +100,7 @@ textarea { font: inherit; color: inherit; }
 .eh-ist { color: var(--text); }
 .eh-ist > :first-child { color: var(--muted); margin-right: -0.2rem; }
 .eh.mittel .eh-ist > :last-child, .eh.weit .eh-ist > :last-child { font-weight: 700; }
-.eh-text { white-space: pre-line; overflow-wrap: anywhere; font-size: 0.78rem; margin-top: 0.2rem; }
+.eh-text { display: block; white-space: pre-line; overflow-wrap: anywhere; font-size: 0.78rem; margin-top: 0.2rem; }
 .eh-text.gross { font-size: 0.95rem; margin: 0.9rem 0; }
 .kal.monat .eh-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
@@ -119,6 +141,7 @@ textarea { font: inherit; color: inherit; }
   .kal-leiste { gap: 0.6rem; }
   .kal-titel { order: -1; flex: 1 1 0; min-width: 0; font-size: 1.1rem; }
   .kal-rechts { flex-basis: 100%; justify-content: space-between; }
+  .kal-gemerkt { top: 6.2rem; }
   .kal-mon { display: none; }
   .kal-kopf { display: none; }
   .kal-woche { grid-template-columns: minmax(0, 1fr); }
@@ -144,8 +167,11 @@ textarea { font: inherit; color: inherit; }
   .kal-tag.leer { padding-block: 0.25rem; }
   .eh, .ak { font-size: 0.9rem; }
   .eh-knopf, .ak { padding: 0.4rem 0.55rem; }
-  .eh:has(> .eh-zeichen, > .eh-haken) .eh-titel { padding-right: 2rem; }
-  .eh-zeichen, .eh-haken { top: 0.4rem; right: 0.5rem; width: 1.5rem; height: 1.5rem; line-height: 1.5rem; }
+  .eh, .ak-rahmen { --breite: 1.5rem; }
+  .eh-zeichen, .eh-haken { top: 0.4rem; right: 0.5rem; }
+  .eh-kopie { top: 0.4rem; right: 0.5rem; padding: 0.15rem; }
+  .eh:has(> .eh-zeichen, > .eh-haken) > .eh-kopie { right: calc(0.5rem + var(--breite) + 0.5rem); }
+  .eh-knopf::before, .ak::before { width: calc(var(--n) * (var(--breite) + 0.45rem)); }
   .eh-haken { font-size: 1rem; line-height: 1.3rem; border-radius: 7px; }
   .eh-soll, .eh-ist { font-size: 0.82rem; }
   .eh-text { font-size: 0.86rem; }
@@ -217,6 +243,22 @@ a.tp-zeile:hover { background: var(--surface-2); text-decoration: none; }
 .tp-zeile.aus { color: var(--muted); }
 .tp-zeile > :last-child { text-align: right; max-width: 14rem; }
 .tp-hilfe { margin: 0.5rem 0 0; font-size: 0.88rem; }
+.tp-auto { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0.9rem 0 0.3rem; padding: 0.7rem 0.9rem; border-radius: 10px; background: var(--surface-2); font-size: 0.92rem; }
+.tp-auto .btn { flex: none; }
+.tp-automatik .segmented { margin: 0.4rem 0 0.2rem; }
+.au-stand p { margin: 0.3rem 0 0.6rem; }
+.au-punkt { display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.45rem; border-radius: 50%; background: var(--z, var(--muted)); }
+.au-weg { font-size: 0.95rem; }
+.au-weg .note { margin: 0.7rem 0; }
+.au-weg .muted { font-size: 0.88rem; margin: 0.5rem 0 0; }
+.au-schritte { margin: 0.7rem 0; padding-left: 1.4rem; }
+.au-schritte li { margin: 0 0 0.7rem; padding-left: 0.2rem; }
+.au-schritte li .muted { margin-top: 0.3rem; }
+.au-wichtig, .kal-hinweis { border-left: 4px solid var(--mittel); background: color-mix(in srgb, var(--mittel) 10%, var(--surface)); border-radius: 6px; padding: 0.55rem 0.75rem; margin: 0.6rem 0; }
+.kal-hinweis { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0 0 0.7rem; font-size: 0.92rem; }
+.kal-hinweis .mini-btn { flex: none; }
+.tp-automatik .tp-pwfeld { margin: 0.6rem 0; }
+.tp-automatik .tp-zeile .tp-knoepfe { max-width: none; }
 .tp-hilfe dt { font-weight: 600; }
 .tp-hilfe dd { margin: 0 0 0.5rem; color: var(--muted); }
 body.tp-ziehen::after {

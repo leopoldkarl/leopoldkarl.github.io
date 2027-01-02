@@ -268,13 +268,94 @@ await t('Nach acht falschen Passwörtern ist Pause — nur für diese Adresse', 
   assert.ok(!JSON.stringify(S.env.DB.db.prepare('SELECT k FROM tp_fehlversuch').all()).includes('10.0.0'));
 });
 
+/* Posteingang: was Geräte von selbst schicken */
+
+const wirf = (einwurf, bytes, methode = 'POST') => S.fetch(new Request(`https://kalender.test/tp/eingang/${einwurf}`, { method: methode, ...(methode === 'POST' ? { body: bytes } : {}) }));
+const eingang = (wer) => `/a/${wer.ich.id}/eingang`;
+const zufall = (n) => { const b = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b; };
+async function holeAb(wer, token, privat, { id, teile }) {
+  let text = '';
+  for (let i = 0; i < teile; i += 1) text += (await anfrage(`${eingang(wer)}/${id}/${i}`, { token })).daten;
+  return K.oeffnen(privat, text, `tp1|eingang|${wer.ich.id}|${id}`);
+}
+let schlitz;
+
+await t('Posteingang: einwerfen kann, wer die Adresse hat; öffnen nur, wer den privaten Schlüssel hat', async () => {
+  max = await anmelden('max', 'neues-passwort-fuer-max');
+  schlitz = await K.neuerEinwurf();
+  assert.match(schlitz.geheim.einwurf, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await wirf(schlitz.geheim.einwurf, zufall(900))).status, 404);
+  await anfrage(eingang(max), { token: max.token, daten: { einwurf: schlitz.server } });
+  assert.deepEqual((await anfrage(eingang(max), { token: max.token })).liste, []);
+
+  const klein = new TextEncoder().encode(`GEHEIMER LAUF ${'x'.repeat(900)}`);
+  const gross = zufall(2_700_000);
+  assert.deepEqual(await (await wirf(schlitz.geheim.einwurf, klein)).json(), { ok: true, neu: true });
+  assert.deepEqual(await (await wirf(schlitz.geheim.einwurf, gross)).json(), { ok: true, neu: true });
+  const { einwurf, liste } = await anfrage(eingang(max), { token: leo.token });
+  assert.ok(einwurf.gemeldet && einwurf.geliefert);
+  assert.deepEqual(liste.map((x) => x.teile).sort(), [1, 3]);
+  assert.deepEqual(await holeAb(max, max.token, schlitz.geheim.privat, liste.find((x) => x.teile === 1)), klein);
+  assert.deepEqual(await holeAb(max, leo.token, schlitz.geheim.privat, liste.find((x) => x.teile === 3)), gross);
+  await assert.rejects(holeAb(max, max.token, (await K.neuerEinwurf()).geheim.privat, liste[0]));
+  assert.equal((await anfrage(`/a/${max.ich.id}/eintraege?seit=0`, { token: max.token })).eingang, 2);
+
+  const db = JSON.stringify([S.env.DB.db.prepare('SELECT * FROM tp_eingang').all(), S.env.DB.db.prepare('SELECT * FROM tp_einwurf').all()]);
+  for (const x of ['GEHEIMER', btoa('GEHEIMER LAUF').slice(0, 12), schlitz.geheim.einwurf, schlitz.geheim.privat.slice(-40)]) assert.ok(!db.includes(x), x);
+});
+
+await t('Posteingang: Wiederholtes, Leeres, zu Großes und ein voller Kasten', async () => {
+  const einwurf = schlitz.geheim.einwurf;
+  const klein = new TextEncoder().encode(`GEHEIMER LAUF ${'x'.repeat(900)}`);
+  assert.deepEqual(await (await wirf(einwurf, klein)).json(), { ok: true, neu: false });
+  assert.deepEqual(await (await wirf(einwurf, '{"data":{"workouts":[]}}')).json(), { ok: true, neu: false });
+  assert.deepEqual(await (await wirf(einwurf, null, 'GET')).json(), { ok: true });
+  assert.equal((await wirf(einwurf, null, 'PUT')).status, 405);
+  assert.equal((await wirf(einwurf, zufall(12_000_001))).status, 413);
+  let letzte;
+  for (let i = 0; i < 4; i += 1) letzte = await wirf(einwurf, zufall(9_000_000));
+  assert.equal(letzte.status, 507);
+  assert.match((await letzte.json()).error, /voll/);
+
+  const { liste } = await anfrage(eingang(max), { token: max.token });
+  const [erste, ...rest] = liste;
+  await anfrage(eingang(max), { token: max.token, daten: { fertig: rest.map((x) => x.id), unlesbar: [erste.id] } });
+  assert.deepEqual((await anfrage(eingang(max), { token: max.token })).liste.map((x) => [x.id, x.unlesbar]), [[erste.id, 1]]);
+  assert.equal((await anfrage(`/a/${max.ich.id}/eintraege?seit=0`, { token: max.token })).eingang, 0);
+  assert.equal(S.env.DB.db.prepare('SELECT count(*) AS n FROM tp_eingang').get().n, erste.teile);
+  await assert.rejects(anfrage(eingang(max), { token: max.token, daten: {} }), scheitert(400));
+});
+
+await t('Posteingang: nur für den Athleten selbst und den Trainer; eine neue Adresse löst die alte ab', async () => {
+  const { liste } = await anfrage(eingang(max), { token: max.token });
+  for (const pfad_ of [eingang(max), `${eingang(max)}/${liste[0].id}/0`]) {
+    await assert.rejects(anfrage(pfad_, { token: eva.token }), scheitert(403));
+    await assert.rejects(anfrage(pfad_), scheitert(401));
+  }
+  await assert.rejects(anfrage(eingang(max), { token: eva.token, daten: { einwurf: null } }), scheitert(403));
+  await assert.rejects(anfrage(eingang(max), { token: max.token, daten: { einwurf: { hash: 'x', pub: 'y' } } }), scheitert(400));
+
+  const neu = await K.neuerEinwurf();
+  await anfrage(eingang(max), { token: leo.token, daten: { einwurf: neu.server } });
+  assert.equal((await wirf(schlitz.geheim.einwurf, zufall(900))).status, 404);
+  assert.equal((await wirf(neu.geheim.einwurf, zufall(900))).status, 200);
+  await anfrage(eingang(max), { token: max.token, daten: { einwurf: null } });
+  assert.equal((await wirf(neu.geheim.einwurf, zufall(900))).status, 404);
+  assert.deepEqual(await anfrage(eingang(max), { token: max.token }), { einwurf: null, liste: [] });
+
+  schlitz = await K.neuerEinwurf();
+  await anfrage(eingang(eva), { token: eva.token, daten: { einwurf: schlitz.server } });
+  assert.equal((await wirf(schlitz.geheim.einwurf, zufall(900))).status, 200);
+});
+
 await t('Zugang löschen nimmt alle Daten mit; der Trainer selbst ist nicht löschbar', async () => {
   max = await anmelden('max', 'neues-passwort-fuer-max');
   await assert.rejects(anfrage(`/nutzer/${eva.ich.id}/loeschen`, { token: max.token, daten: {} }), scheitert(403));
   await assert.rejects(anfrage(`/nutzer/${leo.ich.id}/loeschen`, { token: leo.token, daten: {} }), scheitert(404));
   await anfrage(`/nutzer/${eva.ich.id}/loeschen`, { token: leo.token, daten: {} });
   await assert.rejects(anfrage('/ich', { token: eva.token }), scheitert(401));
-  assert.equal(S.env.DB.db.prepare('SELECT count(*) AS n FROM tp_eintrag WHERE athlet = ?').get(eva.ich.id).n, 0);
+  for (const tab of ['tp_eintrag', 'tp_einwurf', 'tp_eingang', 'tp_eingang_marke']) assert.equal(S.env.DB.db.prepare(`SELECT count(*) AS n FROM ${tab} WHERE athlet = ?`).get(eva.ich.id).n, 0);
+  assert.equal((await wirf(schlitz.geheim.einwurf, zufall(900))).status, 404);
   assert.deepEqual((await anfrage('/nutzer', { token: leo.token })).nutzer.map((n) => n.anzeige), ['Jörg', 'Max']);
 });
 

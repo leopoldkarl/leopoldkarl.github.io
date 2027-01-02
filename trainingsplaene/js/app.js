@@ -23,6 +23,8 @@ import { renderKalender } from './kalender.js';
 import { einheitDialog, geplantKarte, uebungenKarte } from './einheit.js';
 import { uebungsnamen } from './uebungen.js';
 import { hochladenDialog, ueberallAblegen } from './hochladen.js';
+import { automatikDialog } from './automatik.js';
+import { abholen, nieWieder } from './eingang.js';
 import { schwellenDialog } from './schwellen.js';
 import { renderZugaenge } from './zugaenge.js';
 import { meldung, frage, fehlertext } from './teile.js';
@@ -67,7 +69,8 @@ let kontingent = 0;
 let athlet = null;                     // wessen Plan gerade offen ist
 let bestand = null;
 const bestaende = new Map();           // schon geladene Athleten
-let ablage = null;                     // kopierte Einheiten, auch über Athleten hinweg
+let ablage = null;                     // kopierte Woche, auch über Athleten hinweg
+let gemerkt = null;                    // kopierte Einheit, ebenso
 
 // Aus dem Bestand abgeleitet, siehe rechne()
 let model = null;
@@ -185,6 +188,17 @@ function fuegeEin(montag) {
     () => sichere(() => bestand.speichern([], neu.map((e) => ['plan', e.id]))));
 }
 
+/** Eine Einheit kopieren; eingefügt wird sie an beliebig vielen Tagen, bis man fertig ist. */
+function merke(e) {
+  if (e) { const { id, tag, pos, ...wert } = e; gemerkt = wert; } else gemerkt = null;
+  zeichne();
+}
+
+function fuegeEinheitEin(tag) {
+  const neu = { ...gemerkt, id: neueKennung(), tag, pos: letzterPlatz(tag) };
+  mitRueckgaengig(() => schreibe([neu]), `„${neu.titel}“ eingefügt.`, () => sichere(() => bestand.speichern([], [['plan', neu.id]])));
+}
+
 /** [[Aktivität, Einheit | null | undefined], …]; null = keine, undefined = wieder automatisch */
 const verknuepfe = (paare) => sichere(() => bestand.speichern(
   paare.filter(([, e]) => e !== undefined).map(([a, e]) => ['zu', a, { e }]),
@@ -193,7 +207,7 @@ const verknuepfe = (paare) => sichere(() => bestand.speichern(
 
 async function loescheAktivitaet(a) {
   if (!await frage('Aktivität löschen?', `„${a.name}“ wird mit allen Verlaufsdaten gelöscht. Die Originaldatei auf deinem Gerät bleibt.`, 'Löschen', { gefahr: true })) return;
-  if (await sichere(() => bestand.speichern([], [['akt', a.id], ['detail', a.id], ['zu', a.id], ['erl', a.id]]))) {
+  if (await sichere(() => bestand.speichern(nieWieder(bestand, a), [['akt', a.id], ['detail', a.id], ['zu', a.id], ['erl', a.id]]))) {
     meldung('Aktivität gelöscht.');
     location.hash = '#/aktivitaeten';
   }
@@ -218,7 +232,9 @@ function kontext() {
     erledigt: bestand?.werte.erl, hake, protokolliere,
     uebungsnamen: () => uebungsnamen([...einheiten, ...bestand.werte.erl.values()].map((x) => x.uebungen)),
     speichere: speichereEinheit, loesche: loescheEinheit, verschiebe: verschiebeEinheit, kopiere: kopiereWoche, fuegeEin, verknuepfe,
+    gemerkt, merke, fuegeEinheitEin,
     hochladen: (dateien) => hochladenDialog(kontext, dateien),
+    leereEingang,
     zeichne,
     // Zugänge
     oeffneAthlet: async (id) => { await oeffneAthlet(id); location.hash = '#/'; },
@@ -259,6 +275,10 @@ function zeigeFilter(an) {
 
 const hochladenKnopf = (ctx) => h('button', { type: 'button', class: 'btn hochladen', text: 'Aktivität hochladen', onclick: () => ctx.hochladen() });
 
+const schluesselHinweis = () => h('div', { class: 'kal-hinweis', role: 'status' },
+  h('span', {}, h('b', { text: 'Aus Garmin Connect kommt nichts mehr: ' }), `der Schlüssel${istTrainer() ? ` von ${athlet.anzeige}` : ''} ist abgelaufen.`),
+  h('button', { type: 'button', class: 'mini-btn', text: 'Was tun?', onclick: () => automatikDialog(kontext) }));
+
 function zeigeAktivitaet(ctx, id) {
   const a = model.byId.get(id);
   document.title = `${a?.name || 'Aktivität'} · Trainingspläne`;
@@ -290,6 +310,7 @@ function zeichneJetzt() {
   const seite = teile[0] === 'zugaenge' && !istTrainer() ? '' : teile[0];
   const y = window.scrollY;
   const ctx = kontext();
+  hinweisGezeigt = bestand?.hinweis || null;
   view.replaceChildren();
   document.title = 'Trainingspläne';
   let tab;
@@ -306,6 +327,7 @@ function zeichneJetzt() {
       view.append(card('Noch keine Aktivitäten', h('div', { class: 'tp-leer' },
         h('p', { class: 'muted', text: 'Sobald die erste Aktivität hochgeladen ist, stehen hier die Auswertungen.' }), hochladenKnopf(ctx))));
     } else {
+      if (name === 'kalender' && hinweisGezeigt) view.append(schluesselHinweis());
       render(view, ctx);
       if (name === 'list') view.querySelector('.card-head')?.append(hochladenKnopf(ctx));
     }
@@ -317,6 +339,7 @@ function zeichneJetzt() {
   window.scrollTo(0, weg === letzterWeg ? y : 0);
   letzterWeg = weg;
 }
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && gemerkt && !document.querySelector('dialog[open]')) merke(null); });
 window.addEventListener('hashchange', () => {
   if (istTrainer() && /^#\/zugaenge/.test(location.hash)) sichere(ladeAthleten).then(zeichne);
   zeichne();
@@ -348,12 +371,39 @@ async function oeffneAthlet(id) {
       zeichne();
     });
     bestaende.set(a.id, b);
-  } else bestaende.get(a.id).nachsehen().catch(() => {});
+  } else bestaende.get(a.id).nachsehen().then(leereEingang).catch(() => {});
   athlet = a;
   bestand = bestaende.get(a.id);
   useRekordeStore(bestand.rekorde);
   if (istTrainer()) { athletWahl.value = a.id; prefs.set('athlet', a.id); }
   rechne();
+  leereEingang();
+}
+
+// Derselbe Fehler soll nicht alle zwei Minuten wieder erscheinen.
+let eingangFehler = null;
+let hinweisGezeigt = null;
+/** Übernehmen, was Geräte inzwischen geschickt haben. */
+async function leereEingang() {
+  const b = bestand;
+  if (!b) return;
+  if (b.hinweis !== hinweisGezeigt) zeichne();
+  try {
+    const r = await abholen(b);
+    if (!r) return;
+    eingangFehler = null;
+    if (b !== bestand) return;
+    if (r.neu.length) {
+      meldung(r.neu.length === 1 ? `Automatisch übernommen: „${r.neu[0].name}“.` : `${r.neu.length} Aktivitäten automatisch übernommen.`);
+    } else if (r.fehler.length) {
+      meldung(`Eine automatische Lieferung war nicht lesbar: ${r.fehler[0][1]}.`, { fehler: true, knopf: 'Ansehen', beiKlick: () => automatikDialog(kontext) });
+    }
+  } catch (e) {
+    if (e.status === 401) return abgelaufen();
+    if (e.status === 0 || e.message === eingangFehler) return;
+    eingangFehler = e.message;
+    meldung(`Automatisches Hochladen: ${fehlertext(e)}`, { fehler: true });
+  }
 }
 
 athletWahl.addEventListener('change', async () => {
@@ -371,7 +421,7 @@ let zuletztGesehen = 0;
 function nachsehen() {
   if (!bestand || document.hidden || Date.now() - zuletztGesehen < 15000) return;
   zuletztGesehen = Date.now();
-  bestand.nachsehen().catch((e) => { if (e.status === 401) abgelaufen(); });
+  bestand.nachsehen().then(leereEingang).catch((e) => { if (e.status === 401) abgelaufen(); });
 }
 document.addEventListener('visibilitychange', nachsehen);
 window.addEventListener('focus', nachsehen);
@@ -447,7 +497,7 @@ function zeigeEinrichtung() {
 }
 
 function aufraeumen() {
-  sitzung = null; athleten = []; athlet = null; bestand = null; model = null; ablage = null;
+  sitzung = null; athleten = []; athlet = null; bestand = null; model = null; ablage = null; gemerkt = null;
   bestaende.clear();
   useRekordeStore(null);
   for (const d of document.querySelectorAll('dialog')) d.close();

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { chromium as holeChromium } from '../../../kalender/tests/_playwright.mjs';
 import { serverAttrappe, API_TOKEN } from '../_server.mjs';
 import { aktivitaet, zip } from '../_fit-schreiben.mjs';
+import { training, lieferung } from '../_apple.mjs';
 import { t as pruefe, fertig } from '../_pruefung.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -226,6 +227,28 @@ await t('Woche kopieren und in einer anderen Woche einfügen', async () => {
   assert.match(await zelle(leo, '2027-01-16').innerText(), /Grundlage/);
 });
 
+await t('Ein Klick auf das Symbol im Kasten kopiert die Einheit; eingefügt wird sie an beliebig vielen Tagen', async () => {
+  const vorher = await leo.locator('.eh').count();
+  await einheit(leo, 'Dauerlauf').first().locator('.eh-kopie').click();
+  assert.equal(await leo.locator('dialog[open]').count(), 0);
+  await leo.waitForSelector('.kal-gemerkt:has-text("Dauerlauf kopiert")');
+  const frei = ['2027-01-21', '2027-01-22'];
+  for (const tag of frei) {
+    await zelle(leo, tag).locator('.einfuegen').click();
+    await zelle(leo, tag).locator('.eh').waitFor();
+    assert.match((await zelle(leo, tag).innerText()).replace(/\s+/g, ' '), /Dauerlauf 1:00 h 10 km locker/);
+  }
+  await leo.click('.tp-toast >> text=Rückgängig');
+  await leo.waitForFunction((t) => !document.querySelector(`[data-tag="${t}"] .eh`), frei[1]);
+  await leo.keyboard.press('Escape');
+  await leo.waitForSelector('.einfuegen', { state: 'detached' });
+  assert.equal(await leo.locator('.kal-gemerkt').count(), 0);
+  await einheit(leo, 'Dauerlauf').nth(2).click();
+  assert.match(await leo.locator('dialog[open]').getByLabel('Beschreibung').inputValue(), /Puls unter 145/);
+  await leo.click('dialog[open] >> text=Löschen');
+  await leo.waitForFunction((n) => document.querySelectorAll('.eh').length === n, vorher);
+});
+
 await t('Ohne Netz: nichts bleibt halb stehen, und das Getippte geht nicht verloren', async () => {
   netz = false;
   await einheit(leo, 'Grundlage').first().dragTo(zelle(leo, SO));
@@ -261,7 +284,7 @@ await t('Falsches Passwort wird abgelehnt, das richtige führt zum Kalender', as
 });
 
 await t('Der Athlet sieht den Plan, kann ihn aber nicht ändern und keine Zugänge verwalten', async () => {
-  assert.equal(await max.locator('.kal-plus').count(), 0);
+  assert.equal(await max.locator('.kal-plus, .eh-kopie').count(), 0);
   assert.equal(await max.locator('.eh[draggable=true]').count(), 0);
   assert.equal(await max.locator('#athlet').isVisible(), false);
   assert.equal(await max.locator('.tabs a', { hasText: 'Zugänge' }).isVisible(), false);
@@ -362,6 +385,18 @@ await t('Der Trainer sieht das beim Zurückkommen, ohne neu zu laden', async () 
   assert.ok(await zelle(leo, DI).locator('.ak').isVisible());
   await leo.click('.tp-toast >> text=Rückgängig');
   await zelle(leo, DI).locator('.eh.gut').waitFor();
+});
+
+await t('Auch eine Aktivität ohne Plan lässt sich kopieren: daraus wird eine Einheit mit ihren Werten', async () => {
+  await zelle(leo, DO).locator('.ak-rahmen .eh-kopie').click();
+  assert.match(leo.url(), /#\/$|ne\/$/);                                              // nicht die Seite der Aktivität
+  await zelle(leo, '2027-01-28').locator('.einfuegen').click();
+  const neu = zelle(leo, '2027-01-28').locator('.eh');
+  await neu.waitFor();
+  assert.equal((await neu.innerText()).replace(/\s+/g, ' '), 'Wanderung am Morgen 50 min 4 km');
+  await leo.click('.kal-gemerkt >> text=Fertig');
+  await leo.click('.tp-toast >> text=Rückgängig');
+  await leo.waitForFunction(() => !document.querySelector('[data-tag="2027-01-28"] .eh'));
 });
 
 console.log('\n— Abhaken und Kraftübungen —');
@@ -556,6 +591,98 @@ await t('Aktivität löschen', async () => {
   assert.equal(await max.locator('table >> text=Wanderung').count(), 0);
 });
 
+console.log('\n— Automatisch hochladen —');
+
+let adresse;
+const wirf = async (inhalt) => (await S.fetch(new Request(adresse, { method: 'POST', body: inhalt }))).json();
+const melde = (mehr = '') => S.fetch(new Request(adresse + mehr));
+const spaeter = (() => { let n = 10; return async (p) => { n += 1; await p.clock.setFixedTime(new Date(JETZT.getTime() + n * 60000)); await p.evaluate(() => window.dispatchEvent(new Event('focus'))); }; })();
+const automatik = async (p, weg_) => {
+  await p.locator('.btn.hochladen').click();
+  await p.click('.tp-auto >> text=Einrichten');
+  if (weg_) await p.locator('.tp-automatik .segmented button', { hasText: weg_ }).click();
+  return p.locator('.tp-automatik');
+};
+const LAUF_FRUEH = { name: 'Outdoor Run', start: `${DO}T06:00`, min: 30, km: 5, hf: 139 };
+
+await t('Garmin: das Programm enthält die Adresse des Athleten und sonst nichts Persönliches', async () => {
+  await weg(max, '#/');
+  const d = await automatik(max, 'Garmin Connect');
+  const [ladung] = await Promise.all([max.waitForEvent('download'), d.getByText('Programm herunterladen').click()]);
+  assert.equal(ladung.suggestedFilename(), 'garmin-abgleich.cmd');
+  const text = await readFile(await ladung.path(), 'utf8');
+  [, adresse] = /\$Adresse = '([^']+)'/.exec(text);
+  assert.match(adresse, /^https:\/\/server\.test\/tp\/eingang\/[A-Za-z0-9_-]{43}$/);
+  assert.ok(text.includes('\r\n') && !text.includes('{{'));
+  await d.getByText('noch nichts angekommen').waitFor();
+  await d.locator('.segmented button', { hasText: 'Andere' }).click();
+  assert.equal(await d.getByLabel('Adresse').inputValue(), adresse);                 // dieselbe für alle Wege
+});
+
+await t('Apple Health: was die App schickt, erscheint bei offenem Fenster von selbst im Kalender', async () => {
+  const d = max.locator('.tp-automatik');
+  assert.deepEqual(await wirf(lieferung(training({ name: 'Outdoor Run', start: `${DI}T07:10`, min: 57, km: 9.8 }), training(LAUF_FRUEH))), { ok: true, neu: true });
+  await max.waitForSelector('.tp-toast:has-text("Automatisch übernommen: „Morgenlauf“")');
+  await d.getByText('Zuletzt angekommen').waitFor();
+  await d.getByText('Schließen').click();
+  await zelle(max, DO).locator('.ak').waitFor();
+  assert.equal((await zelle(max, DO).locator('.ak').innerText()).replace(/\s+/g, ' '), 'Morgenlauf 30 min 5 km');
+  assert.equal(await zelle(max, DI).locator('.ak').count(), 0);                        // der Lauf vom Dienstag war schon da
+  await zelle(max, DO).locator('.ak').click();
+  await max.waitForSelector('.chart-svg svg');
+  assert.match((await max.locator('#view').innerText()).replace(/\s+/g, ' '), /5,00 km/);
+});
+
+await t('Gelöschtes kommt nicht wieder, Neues schon; der Trainer bekommt es genauso', async () => {
+  await max.click('text=Aktivität löschen');
+  await max.click('dialog[open] .btn.gefahr');
+  await max.waitForSelector('.tp-toast:has-text("gelöscht")');
+  await wirf(lieferung(training(LAUF_FRUEH), training({ name: 'Pool Swim', start: `${DO}T10:00`, min: 40, km: 1.5, route: false, location: 'Pool' })));
+  await wirf(aktivitaet({ art: 'ride', start: `${DO}T11:00`, min: 45, km: 20, hf: 130 }));
+  await spaeter(leo);
+  await leo.waitForSelector('.tp-toast:has-text("2 Aktivitäten automatisch übernommen")');
+  assert.deepEqual((await zelle(leo, DO).locator('.ak .eh-titel').allInnerTexts()).sort(), ['Mittagsradfahrt', 'Schwimmen am Morgen']);
+  await weg(max, '#/');
+  await spaeter(max);
+  await zelle(max, DO).locator('.ak').nth(1).waitFor();
+  assert.equal(await zelle(max, DO).locator('.ak').count(), 2);
+});
+
+await t('Unlesbares wird gemeldet und lässt sich ansehen oder verwerfen', async () => {
+  await wirf('kein Training '.repeat(100));
+  await spaeter(max);
+  await max.click('.tp-toast.fehler:has-text("nicht lesbar: kein bekanntes Format") >> text=Ansehen');
+  const d = max.locator('.tp-automatik');
+  const [ladung] = await Promise.all([max.waitForEvent('download'), d.getByText('Herunterladen', { exact: true }).click()]);
+  assert.match(await readFile(await ladung.path(), 'utf8'), /^kein Training/);
+  await d.getByText('Verwerfen').click();
+  await d.getByText('Nicht lesbar').waitFor({ state: 'detached' });
+  await d.getByText('Schließen').click();
+});
+
+await t('Läuft der Garmin-Schlüssel ab, steht es im Kalender, bis es behoben ist', async () => {
+  await melde('?hinweis=schluessel');
+  await spaeter(leo);
+  await leo.waitForSelector('.kal-hinweis:has-text("der Schlüssel von Max ist abgelaufen")');
+  await spaeter(max);
+  await max.locator('.kal-hinweis').getByText('Was tun?').click();
+  await max.locator('.tp-automatik').getByText('Neuen Garmin-Schlüssel eintragen').waitFor();
+  await max.locator('.tp-automatik').getByText('Schließen').click();
+  await melde();
+  for (const p of [leo, max]) { await spaeter(p); await p.waitForSelector('.kal-hinweis', { state: 'detached' }); }
+});
+
+await t('Abschalten: die Adresse gilt nicht mehr, Übernommenes bleibt', async () => {
+  const d = await automatik(max);
+  await d.getByText('Adresse wechseln oder abschalten').click();
+  await d.getByText('Abschalten', { exact: true }).click();
+  await max.click('dialog[open] .btn.primary:has-text("Abschalten")');
+  await d.getByText('Einmal einrichten').waitFor();
+  assert.equal((await melde()).status, 404);
+  await d.getByText('Schließen').click();
+  assert.equal(await zelle(max, DO).locator('.ak').count(), 2);
+});
+
 console.log('\n— Anmeldung —');
 
 await t('„Angemeldet bleiben“ übersteht das Neuladen, ohne Haken nicht', async () => {
@@ -654,7 +781,16 @@ await t('Am Handy passt jede Seite in die Breite, und „+“ ist sichtbar', asy
   await p.keyboard.press('Escape');
   await p.locator('.btn.hochladen').tap();
   assert.equal(await p.locator('#tp-datei').getAttribute('accept'), null);
+  await p.locator('.tp-auto').getByText('Einrichten').tap();
+  for (const w of ['Garmin Connect', 'Apple Health', 'Andere']) {
+    await p.locator('.tp-automatik .segmented button', { hasText: w }).tap();
+    const m = await p.locator('dialog[open]').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+    assert.ok(m[0] <= m[1], `Automatisch, ${w} ${m}`);
+  }
   await p.keyboard.press('Escape');
+  await p.locator('.eh-kopie').first().tap();
+  assert.equal(await breite(), 360);
+  await p.locator('.kal-gemerkt').getByText('Fertig').tap();
   await p.locator('.segmented >> text=Monat').tap();
   assert.equal(await breite(), 360);
   for (const w of ['uebersicht', 'aktivitaeten', 'fitness', 'bestleistungen', 'zugaenge', `a/${DI.replace(/-/g, '')}T071000`]) {

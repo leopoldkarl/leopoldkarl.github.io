@@ -2,28 +2,11 @@
 
 import { h } from '../../training/js/charts.js';
 import { catColor } from '../../training/js/ui.js';
-import { aktivitaeten } from './dateien.js';
+import { uebernehmen } from './uebernehmen.js';
+import { automatikDialog } from './automatik.js';
 import { dialog, tagKurz, istText, fehlertext } from './teile.js';
 
-const JE_PAKET = 10;
 const MAX_ZEILEN = 15;
-
-const ende = (a) => a.ts + (a.elapsed || a.moving || 0);
-
-/** Schon vorhanden: gleicher Start oder mehr als zur Hälfte zur selben Zeit. */
-export function doppelt(a, vorhandene) {
-  return vorhandene.find((b) => {
-    if (a.ts === b.ts) return true;
-    const gemeinsam = Math.min(ende(a), ende(b)) - Math.max(a.ts, b.ts);
-    return gemeinsam > 0.5 * Math.min(ende(a) - a.ts, ende(b) - b.ts) && gemeinsam > 0;
-  }) || null;
-}
-
-function freieKennung(id, belegt) {
-  let k = id;
-  for (let n = 2; belegt.has(k); n += 1) k = `${id}-${n}`;
-  return k;
-}
 
 const HILFE = [
   ['Garmin', 'connect.garmin.com im Browser: Aktivität öffnen → Zahnrad → „Original exportieren“. Das ZIP kannst du so hochladen, wie es ist.'],
@@ -40,7 +23,7 @@ export function hochladenDialog(hol, dateien) {
   let laeuft = false;
   // Am Handy ohne Filter: dort sind .fit und .tcx oft unbekannt und wären dann
   // nicht auswählbar. Erkannt wird ohnehin am Inhalt.
-  const filter = window.matchMedia('(pointer: coarse)').matches ? null : '.fit,.tcx,.gpx,.zip,.gz';
+  const filter = window.matchMedia('(pointer: coarse)').matches ? null : '.fit,.tcx,.gpx,.json,.zip,.gz';
   const wahl = h('input', { type: 'file', multiple: true, accept: filter, class: 'tp-datei', id: 'tp-datei' });
   const flaeche = h('label', { class: 'tp-ablage', for: 'tp-datei' },
     h('b', { text: 'Dateien auswählen' }), h('span', { class: 'muted', text: 'oder hierher ziehen — FIT, TCX, GPX oder ZIP, auch mehrere' }));
@@ -49,6 +32,9 @@ export function hochladenDialog(hol, dateien) {
   const zu = h('button', { type: 'button', class: 'btn', text: 'Schließen', onclick: () => el.close() });
   const el = dialog(hol().fuer ? `Aktivität hochladen für ${hol().fuer}` : 'Aktivität hochladen', h('div', {},
     wahl, flaeche, stand, liste,
+    h('div', { class: 'tp-auto' },
+      h('span', {}, h('b', { text: 'Ohne Handarbeit: ' }), 'Garmin Connect oder Apple Health schicken neue Aktivitäten von selbst.'),
+      h('button', { type: 'button', class: 'btn', text: 'Einrichten', onclick: () => { el.close(); automatikDialog(hol); } })),
     h('details', { class: 'more' }, h('summary', { text: 'Wie komme ich an die Datei?' }),
       h('dl', { class: 'tp-hilfe' }, HILFE.map(([a, b]) => [h('dt', { text: a }), h('dd', { text: b })]))),
     h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), zu)),
@@ -71,47 +57,13 @@ export function hochladenDialog(hol, dateien) {
     flaeche.classList.add('beschaeftigt');
     wahl.disabled = true;
     liste.replaceChildren();
-    const { bestand } = hol();
-    const vorhanden = [...bestand.werte.akt].map(([id, a]) => ({ ...a, id }));
-    const belegt = new Set(vorhanden.map((a) => a.id));
-    const neu = [];
-    const ausgelassen = [];
-    let gelesen = 0;
-    let paket = [];
-    let problem = null;
-    const sichere = async () => {
-      if (!paket.length) return;
-      const p = paket;
-      paket = [];
-      await bestand.speichern(p.flatMap(({ summ, detail }) => [['akt', summ.id, summ], ['detail', summ.id, detail]]));
-      neu.push(...p.map((x) => x.summ));
-    };
-    try {
-      for await (const r of aktivitaeten(files)) {
-        if (abbruch) break;
-        if (r.fehler) { ausgelassen.push([r.datei, r.fehler]); continue; }
-        for (const a of r.akt) {
-          gelesen += 1;
-          const schon = doppelt(a.summ, vorhanden);
-          if (schon) {
-            ausgelassen.push([`${a.summ.name}, ${tagKurz(a.summ.start.slice(0, 10))}`, schon.ts === a.summ.ts ? 'ist schon da' : `überschneidet sich mit „${schon.name}“`]);
-            continue;
-          }
-          a.summ.id = freieKennung(a.summ.id, belegt);
-          a.detail.id = a.summ.id;
-          belegt.add(a.summ.id);
-          vorhanden.push(a.summ);
-          paket.push(a);
-        }
-        stand.textContent = `${gelesen} gelesen …`;
-        if (paket.length >= JE_PAKET) await sichere();
-      }
-      if (!abbruch) await sichere();
-    } catch (e) { problem = e; }
+    const { neu, schonDa, fehler, problem } = await uebernehmen(hol().bestand, files, {
+      abbruch: () => abbruch, fortschritt: (n) => { stand.textContent = `${n} gelesen …`; },
+    });
     laeuft = false;
     flaeche.classList.remove('beschaeftigt');
     wahl.disabled = false;
-    bericht(neu, ausgelassen, problem);
+    bericht(neu, [...schonDa, ...fehler], problem);
   }
 
   function bericht(neu, ausgelassen, problem) {

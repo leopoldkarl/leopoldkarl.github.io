@@ -20,7 +20,7 @@ function strecke(a, b) {
 }
 
 /** Distanz (falls sie fehlt) und geglättetes Tempo aus den Punkten. */
-function ergaenzen(recs) {
+export function ergaenzen(recs) {
   if (!recs.some((r) => r.distance != null)) {
     let d = 0; let vor = null;
     for (const r of recs) {
@@ -43,19 +43,27 @@ function ergaenzen(recs) {
   }
 }
 
+// Der Reihe nach: „Skilanglauf“ ist kein Lauf, „Traditional Strength“ kein Rad.
+const SPORTARTEN = [
+  [/cross.?country|nordic.?ski|langlauf/, 'cross_country_skiing'],
+  [/strength|weight|kraft|core|rumpf/, 'training', 'strength_training'],
+  [/swim|schwimm/, 'swimming', (s) => (/open|frei/.test(s) ? 'open_water' : /pool|becken/.test(s) ? 'lap_swimming' : null)],
+  [/inline|roller.?skat/, 'inline_skating'],
+  [/skat|eislauf/, 'ice_skating'],
+  [/run|lauf|jog|trail|^9$/, 'running', (s) => (/trail/.test(s) ? 'trail' : /indoor|innen|treadmill|laufband/.test(s) ? 'treadmill' : null)],
+  [/cycl|bik|ride|radfahr|fahrrad|rennrad|\brad|velo|^1$/, 'cycling', (s) => (/indoor|innen/.test(s) ? 'indoor_cycling' : null)],
+  [/hik|wander|^4$/, 'hiking'],
+  [/walk|geh|spazier|^10$/, 'walking'],
+  [/row|ruder/, 'rowing'],
+  [/hiit|interval|cross.?train|functional|funktional/, 'training', 'hiit'],
+  [/ski|snowboard/, 'alpine_skiing'],
+];
+
 /** Sportart aus einer freien Bezeichnung, ersatzweise aus dem Tempo. */
-function sportart(bezeichnung, recs) {
+export function sportart(bezeichnung, recs) {
   const s = (bezeichnung || '').toLowerCase();
-  if (/run|lauf|jog|trail/.test(s) || s === '9') return ['running', /trail/.test(s) ? 'trail' : null];
-  if (/cycl|bik|ride|rad|velo/.test(s) || s === '1') return ['cycling', null];
-  if (/swim|schwimm/.test(s)) return ['swimming', /open|frei/.test(s) ? 'open_water' : null];
-  if (/hik|wander/.test(s) || s === '4') return ['hiking', null];
-  if (/walk|geh|spazier/.test(s) || s === '10') return ['walking', null];
-  if (/cross.?country|nordic|langlauf/.test(s)) return ['cross_country_skiing', null];
-  if (/row|ruder/.test(s)) return ['rowing', null];
-  if (/strength|weight|kraft/.test(s)) return ['training', 'strength_training'];
-  if (/ski|snowboard/.test(s)) return ['alpine_skiing', null];
-  if (s && s !== 'other' && s !== 'sonstiges') return ['generic', null];
+  for (const [muster, sport, sub] of SPORTARTEN) if (muster.test(s)) return [sport, (typeof sub === 'function' ? sub(s) : sub) || null];
+  if (s && !/^(other|sonstiges|andere)/.test(s)) return ['generic', null];
   const v = recs.map((r) => r.speed).filter((x) => x > 0.5).sort((a, b) => a - b);
   const mitte = v[Math.floor(v.length / 2)];
   if (!mitte) return ['generic', null];
