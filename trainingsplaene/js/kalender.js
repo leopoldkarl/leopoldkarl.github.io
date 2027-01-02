@@ -14,6 +14,7 @@ import { sollText, sollTeile, istText, istTeile, abweichung, WOCHENTAGE, wochent
 import { satzText } from './uebungen.js';
 
 let anker = null;                      // Tag, um den sich die Ansicht dreht; bleibt beim Seitenwechsel
+let blaettere = () => {};              // in der zuletzt gezeichneten Ansicht: -1 zurück, 1 weiter
 
 const schmal = () => window.matchMedia('(max-width: 760px)').matches;
 
@@ -230,15 +231,16 @@ export function renderKalender(root, ctx) {
 
   const gehe = (d) => { anker = d; ctx.zeichne(); };
   const blaettern = (n) => gehe(istMonat ? new Date(anker.getFullYear(), anker.getMonth() + n, 1) : M.addDays(anker, 7 * n));
+  blaettere = blaettern;
   const ende = M.addDays(wochen[0], 6);
   const titel = istMonat ? `${F.MONL[anker.getMonth()]} ${anker.getFullYear()}`
     : `${wochen[0].getDate()}.${wochen[0].getMonth() === ende.getMonth() ? '' : ` ${F.MON[wochen[0].getMonth()]}`} – ${ende.getDate()}. ${F.MON[ende.getMonth()]} ${ende.getFullYear()}`;
 
   root.append(h('div', { class: 'kal-leiste' },
     h('div', { class: 'kal-blaettern' },
-      h('button', { type: 'button', class: 'icon-btn', text: '‹', 'aria-label': istMonat ? 'Voriger Monat' : 'Vorige Woche', onclick: () => blaettern(-1) }),
+      h('button', { type: 'button', class: 'icon-btn', text: '‹', title: 'Pfeiltaste links', 'aria-label': istMonat ? 'Voriger Monat' : 'Vorige Woche', onclick: () => blaettern(-1) }),
       h('button', { type: 'button', class: 'icon-btn', text: 'Heute', onclick: () => gehe(heute) }),
-      h('button', { type: 'button', class: 'icon-btn', text: '›', 'aria-label': istMonat ? 'Nächster Monat' : 'Nächste Woche', onclick: () => blaettern(1) })),
+      h('button', { type: 'button', class: 'icon-btn', text: '›', title: 'Pfeiltaste rechts', 'aria-label': istMonat ? 'Nächster Monat' : 'Nächste Woche', onclick: () => blaettern(1) })),
     h('h1', { class: 'kal-titel', text: titel, 'aria-live': 'polite' }),
     h('div', { class: 'kal-rechts' },
       segmented([['monat', 'Monat'], ['woche', 'Woche']], ansicht, (v) => {
@@ -264,5 +266,15 @@ export function renderKalender(root, ctx) {
   root.append(h('div', { class: 'kal-legende' },
     [['gut', 'wie geplant'], ['mittel', 'mit Abweichung'], ['verpasst', 'nicht gemacht'], ['frei', 'nicht geplant']]
       .map(([k, text]) => h('span', {}, h('i', { class: `muster ${k}` }), text)),
-    ctx.darfPlanen ? h('span', { class: 'kal-tipp', text: 'Ziehen verschiebt eine Einheit, mit Strg wird kopiert.' }) : null));
+    h('span', { class: 'kal-tipp', text: `${ctx.darfPlanen ? 'Ziehen verschiebt eine Einheit, mit Strg wird kopiert. ' : ''}Mit ← und → blättern.` })));
+}
+
+/** ← und → blättern wie die Knöpfe ‹ und ›, solange der Kalender zu sehen ist. */
+export function pfeiltaste(ev) {
+  const n = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+  // Alt+← ist „Zurück“ im Browser, und in einem Textfeld bewegen die Pfeile den Cursor.
+  if (!n || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.target.closest?.('input, textarea')) return;
+  if (!document.querySelector('.kal') || document.querySelector('dialog[open]')) return;
+  ev.preventDefault();                 // sonst wechselte nach der Auswahl oben rechts der Athlet
+  blaettere(n);
 }

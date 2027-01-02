@@ -68,6 +68,9 @@ der Wochensumme des Kalenders. Übersicht, Fitness und Bestleistungen rechnen
 nur mit Aktivitäten. Kommt später eine passende Aktivität dazu, gelten deren
 Zahlen; die Übungen bleiben.
 
+Am Computer blättern die Pfeiltasten ← und → im Kalender um einen Monat oder eine
+Woche, wie die Knöpfe ‹ und ›.
+
 Änderungen der anderen Seite erscheinen beim Zurückkommen auf die Seite und
 sonst alle zwei Minuten.
 

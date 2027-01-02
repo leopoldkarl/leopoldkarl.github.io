@@ -19,7 +19,7 @@ import * as S from './sitzung.js';
 import { neueKennung } from './krypto.js';
 import { Bestand } from './bestand.js';
 import { zuordnen } from './zuordnung.js';
-import { renderKalender } from './kalender.js';
+import { renderKalender, pfeiltaste } from './kalender.js';
 import { einheitDialog, geplantKarte, uebungenKarte } from './einheit.js';
 import { uebungsnamen } from './uebungen.js';
 import { hochladenDialog, ueberallAblegen } from './hochladen.js';
@@ -340,6 +340,7 @@ function zeichneJetzt() {
   letzterWeg = weg;
 }
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && gemerkt && !document.querySelector('dialog[open]')) merke(null); });
+document.addEventListener('keydown', pfeiltaste);
 window.addEventListener('hashchange', () => {
   if (istTrainer() && /^#\/zugaenge/.test(location.hash)) sichere(ladeAthleten).then(zeichne);
   zeichne();

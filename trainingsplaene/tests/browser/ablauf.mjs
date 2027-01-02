@@ -168,6 +168,37 @@ await t('Die erste Seite ist der Kalender des laufenden Monats', async () => {
   await leo.waitForFunction(() => !document.querySelector('#view.laedt'));
 });
 
+await t('Pfeiltasten blättern um einen Monat oder eine Woche, aber nicht in Fenstern und nicht mit Alt', async () => {
+  const titel = () => leo.locator('.kal-titel').innerText();
+  const taste = async (k, erwartet) => { await leo.keyboard.press(k); await leo.waitForTimeout(60); assert.equal(await titel(), erwartet, k); };
+  // Direkt nach der Wahl des Athleten steht der Fokus noch auf der Auswahl.
+  await leo.locator('#athlet').focus();
+  await taste('ArrowRight', 'Februar 2027');
+  assert.equal(await leo.locator('#athlet option:checked').innerText(), 'Max');
+  await taste('ArrowLeft', 'Jänner 2027');
+  await taste('ArrowLeft', 'Dezember 2026');
+  await leo.click('.kal-blaettern >> text=Heute');
+  await leo.locator('.segmented >> text=Woche').click();
+  await taste('ArrowLeft', '28. Dez. – 3. Jän. 2027');
+  await taste('ArrowRight', '4. – 10. Jän. 2027');
+  await taste('Shift+ArrowRight', '4. – 10. Jän. 2027');
+  await zelle(leo, SO).hover();
+  await zelle(leo, SO).locator('.kal-plus').click();
+  await leo.locator('dialog[open]').getByLabel('Titel').press('ArrowLeft');
+  await leo.locator('dialog[open] .chip').first().press('ArrowRight');
+  assert.equal(await titel(), '4. – 10. Jän. 2027');
+  await leo.keyboard.press('Escape');
+  await zu(leo);
+  await leo.locator('.segmented >> text=Monat').click();
+  // Auf anderen Seiten tun sie nichts.
+  await weg(leo, '#/zugaenge');
+  await leo.waitForSelector('text=Neuer Zugang');
+  await leo.keyboard.press('ArrowRight');
+  await weg(leo, '#/');
+  await leo.waitForSelector('.kal');
+  assert.equal(await titel(), 'Jänner 2027');
+});
+
 await t('Einheiten eintragen, mit Zahlen, Intensität und Beschreibung', async () => {
   await eintragen(leo, DI, { titel: 'Dauerlauf', dauer: '1:00', km: '10', int: 'locker', text: 'Ruhig bleiben.\nPuls unter 145.' });
   await eintragen(leo, MI, { sport: 'Kraft', titel: 'Rumpf', dauer: '40' });
