@@ -98,10 +98,10 @@ export function renderFitness(root, ctx) {
       { label: 'Wert', value: r => r.value, num: true },
       { label: 'Quelle', value: r => r.src },
     ]),
-    h('p', { class: 'note', text: 'Werte „ab Datum“ stammen aus der config.json des Sync-Skripts und gelten ab diesem Tag; ' +
+    h('p', { class: 'note', text: `Werte „ab Datum“ ${ctx.thresholdSource || 'stammen aus der config.json des Sync-Skripts'} und gelten ab diesem Tag; ` +
       '„geschätzt“ heißt: aus den Daten der letzten 12 Monate abgeleitet (FTP ≈ 95 % der besten 20-min-Leistung, ' +
       'LTHR ≈ beste 20-min-HF, CSS aus besten 200 m und 400 m). Schätzungen sind grob — eingetragene Werte sind besser.' })),
-  { sub: `Heute gültig · Belastung wird mit den am jeweiligen Tag gültigen Werten berechnet` }));
+  { sub: `Heute gültig · Belastung wird mit den am jeweiligen Tag gültigen Werten berechnet`, actions: ctx.thresholdActions }));
 
   root.append(card('Wie die Belastung berechnet wird', h('ul', { class: 'method' },
     h('li', { text: 'Rad mit Leistungsmesser: TSS = Stunden · IF² · 100 mit IF = NP / FTP.' }),

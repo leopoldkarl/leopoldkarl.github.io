@@ -10,6 +10,10 @@ TrainingPeaks. Zwei Teile:
 
 Wie `/kalender`: nicht von der Hauptseite verlinkt, `noindex`, kein GoatCounter.
 
+`/trainingspläne` benutzt `js/` und `training.css` mit, für die Daten anderer
+Personen. Nach Änderungen daran dort die Seite neu erzeugen und prüfen, siehe
+`trainingsplaene/README.md`.
+
 ## Funktionsumfang
 
 **Übersicht** — Woche / 4 Wochen / Jahr, aktuelle Form (CTL/ATL/TSB),

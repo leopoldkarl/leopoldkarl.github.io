@@ -21,10 +21,16 @@
 // ohne diese Stelle antwortet auf /s/… mit 404, statt einen fremden Block
 // auszuliefern oder zu ueberschreiben.
 //
+// Unter /tp/… liegt zusaetzlich die Schnittstelle von /trainingspläne, mit
+// eigener Anmeldung und eigenen Tabellen (tp_…); siehe trainingsplaene.js.
+// Die Tabelle des Kalenders fasst sie nicht an.
+//
 // Die Versionsnummer ist die ganze Konfliktbehandlung: wer schreibt, sagt,
 // auf welchem Stand er aufsetzt. Stimmt der nicht mehr, bekommt er den
 // aktuellen zurueck statt ihn zu ueberschreiben. Zusammenfuehren kann der
 // Server nicht — er sieht ja nur Chiffrat —, das entscheidet der Client.
+
+import { trainingsplaene } from './trainingsplaene.js';
 
 const ROW_ID = 'default';
 // Erlaubte Namensraeume. Eine feste Liste statt eines Musters: mit einem
@@ -44,7 +50,7 @@ function corsHeaders(request) {
   const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
   return {
     'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -111,6 +117,9 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
     if (url.pathname === '/health') return json(request, 200, { ok: true });
+    if (url.pathname.startsWith('/tp/')) {
+      return trainingsplaene(request, env, url, (status, body) => json(request, status, body));
+    }
     const r = route(url.pathname);
     if (!r) return json(request, 404, { error: 'Unbekannter Pfad.' });
     if (!authorized(request, env, r.rowId)) return json(request, 401, { error: 'Nicht angemeldet.' });

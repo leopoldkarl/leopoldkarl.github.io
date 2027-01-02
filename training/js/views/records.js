@@ -17,7 +17,8 @@ const RUN_D = ['100', '200', '300', '400', '800', '1000', '1500', '1609', '2000'
 const RIDE_D = ['5000', '10000', '20000', '40000', '50000', '100000', '160934'];
 const SWIM_D = ['100', '200', '400', '800', '1000', '1500', '1900', '3800'];
 const KEY_DUR = [5, 15, 60, 300, 1200, 3600];
-// Ab wann eine Sportart fuer Bestwerte zaehlt (lokale Startzeit, ISO); aeltere Aktivitaeten bleiben unberuecksichtigt
+// Ab wann eine Sportart fuer Bestwerte zaehlt (lokale Startzeit, ISO); aeltere Aktivitaeten bleiben unberuecksichtigt.
+// /trainingspläne uebergibt eigene Stichtage in ctx.bestSince.
 const BEST_SINCE = { swim: '2026-10-03T17:30' };
 const NONE = { run: 'noch nicht gelaufen', ride: 'noch nicht gefahren', swim: 'noch nicht geschwommen' };
 
@@ -40,7 +41,7 @@ function bestTimesEx(list, dist, n, ex) {
 }
 
 export function renderRecords(root, ctx) {
-  const { acts, prefs } = ctx;
+  const { acts, prefs, bestSince = BEST_SINCE } = ctx;
   const st = rekordeStore();
   const has = c => acts.some(a => a.cat === c);
   const manual = new Set(st.state.categories.map(c => c.sport));
@@ -81,7 +82,7 @@ export function renderRecords(root, ctx) {
   function draw(sp) {
     body.replaceChildren();
     const ex = R.exclusionTest(st.state);
-    const since = BEST_SINCE[sp];
+    const since = bestSince[sp];
     const list = acts.filter(a => a.cat === sp && (!since || String(a.start) >= since));
     const recent = list.filter(a => a.day >= d90);
     const thisYear = list.filter(a => a.day >= y0);
@@ -225,7 +226,7 @@ export function renderRecords(root, ctx) {
       { label: '2. / 3.', value: r => r.all.slice(1).map(x => F.duration(x.t)).join(' · ') || F.DASH, num: true },
       { label: '', value: r => r.all[0] ? xBtn(r.all[0].a, `best:${r.d}`, `${F.distLabel(r.d)} in ${F.duration(r.all[0].t)}`) : '' },
     ]);
-    const since = BEST_SINCE[sp];
+    const since = bestSince[sp];
     const from = since ? `Gewertet werden nur Aktivitäten ab ${F.dateShort(since)}. ` : '';
     const pace = sp === 'swim' ? 'Zielpace je 100 m. ' : '';
     const src = sp === 'swim' ? 'Uhr' : 'GPS';

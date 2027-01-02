@@ -15,6 +15,9 @@
 #     -> wieder 32 Zufallsbytes; gilt nur fuer /s/sophia
 #   npx wrangler deploy
 #
+# Trainingspläne (/trainingspläne) laufen im selben Worker; ihre Tabellen legt
+# er selbst an. Es genuegt: npx wrangler deploy
+#
 # Der Token ist ein Cloudflare-Secret; er steht weder im Repo noch in dieser Datei.
 
 name = "kalender"

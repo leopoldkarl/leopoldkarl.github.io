@@ -58,7 +58,7 @@ export async function renderActivity(root, ctx, id) {
   root.append(holder);
   let d;
   try {
-    d = await loadDetail(a.file);
+    d = await (ctx.loadDetail || loadDetail)(a.file);      // /trainingspläne bringt eine eigene Quelle mit
   } catch (e) {
     holder.replaceChildren(emptyNote(`Details nicht ladbar: ${e.message}`));
     return;

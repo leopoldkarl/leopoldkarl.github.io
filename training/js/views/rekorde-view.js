@@ -40,7 +40,14 @@ function buildSync() {
   });
 }
 
+// /trainingspläne benutzt diese Ansichten für andere Personen und setzt dafür
+// einen eigenen Speicher ein (gleiche Schnittstelle wie RekordeStore, eigener
+// Abgleich). Die hier gespeicherten Bestleistungen bleiben davon unberührt.
+let fremd = null;
+export function useRekordeStore(s) { fremd = s; }
+
 export function rekordeStore() {
+  if (fremd) return fremd;
   if (store) return store;
   store = new R.RekordeStore();
   store.load();
@@ -190,7 +197,7 @@ export function rekordeCard(sport, sportLabel) {
 
   const unsub = st.subscribe(() => { if (!body.isConnected) { unsub(); return; } render(); });
   render();
-  return card(`Eigene Bestleistungen · ${sportLabel}`, body, { sub: 'Von Hand eingetragen', actions: syncButton() });
+  return card(`Eigene Bestleistungen · ${sportLabel}`, body, { sub: 'Von Hand eingetragen', actions: fremd ? null : syncButton() });
 }
 
 function btn(text, onclick, cls = '', disabled = false) {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Trainingspläne</title>
+
+  <!-- Wie /training: nicht von der Hauptseite verlinkt, nicht indexiert,
+       kein Analytics-Skript. Ohne Anmeldung ist hier nur das Programm
+       sichtbar; die Daten liegen verschluesselt beim Worker. -->
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="color-scheme" content="light dark" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/training/training.css" />
+  <link rel="stylesheet" href="/trainingsplaene/trainingsplaene.css" />
+  <script>
+    // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    try {
+      const t = JSON.parse(localStorage.getItem('trainingsplaene.theme'));
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/">Trainingspläne</a>
+      <nav id="tabs" class="tabs" aria-label="Bereiche" hidden>
+        <a href="#/" data-tab="kalender">Kalender</a>
+        <a href="#/uebersicht" data-tab="overview">Übersicht</a>
+        <a href="#/aktivitaeten" data-tab="list">Aktivitäten</a>
+        <a href="#/fitness" data-tab="fitness">Fitness</a>
+        <a href="#/bestleistungen" data-tab="records">Bestleistungen</a>
+        <a href="#/zugaenge" data-tab="zugaenge" hidden>Zugänge</a>
+      </nav>
+      <div class="topbar-right">
+        <select id="athlet" class="input tp-athlet" aria-label="Athlet" hidden></select>
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="Darstellung wechseln">◐</button>
+        <button id="btn-abmelden" class="icon-btn" type="button" hidden>Abmelden</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="filterbar" class="filterbar" role="group" aria-label="Sportarten" hidden></div>
+    <main id="view">
+      <p class="muted loading">Lade …</p>
+    </main>
+    <footer id="fuss" class="foot" hidden>
+      <span id="data-info"></span>
+      <!-- Am Handy steht „Abmelden“ hier statt oben. -->
+      <button id="fuss-abmelden" class="mini-btn" type="button">Abmelden</button>
+    </footer>
+  </div>
+
+  <noscript><p class="container">Diese Seite braucht JavaScript.</p></noscript>
+  <script type="module" src="/trainingsplaene/js/app.js"></script>
+</body>
+</html>

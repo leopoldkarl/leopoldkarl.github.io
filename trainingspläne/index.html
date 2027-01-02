@@ -1,0 +1,105 @@
+<!doctype html>
+<!-- Erzeugt aus /trainingsplaene/seite.html, nicht von Hand ändern:
+     node trainingsplaene/seite-erzeugen.mjs -->
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Trainingspläne</title>
+
+  <!-- Wie /training: nicht von der Hauptseite verlinkt, nicht indexiert,
+       kein Analytics-Skript. Ohne Anmeldung ist hier nur das Programm
+       sichtbar; die Daten liegen verschluesselt beim Worker. -->
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="color-scheme" content="light dark" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/training/training.css?v=f155120f89" />
+  <link rel="stylesheet" href="/trainingsplaene/trainingsplaene.css?v=dbc9ae1c89" />
+  <script>
+    // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    try {
+      const t = JSON.parse(localStorage.getItem('trainingsplaene.theme'));
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/">Trainingspläne</a>
+      <nav id="tabs" class="tabs" aria-label="Bereiche" hidden>
+        <a href="#/" data-tab="kalender">Kalender</a>
+        <a href="#/uebersicht" data-tab="overview">Übersicht</a>
+        <a href="#/aktivitaeten" data-tab="list">Aktivitäten</a>
+        <a href="#/fitness" data-tab="fitness">Fitness</a>
+        <a href="#/bestleistungen" data-tab="records">Bestleistungen</a>
+        <a href="#/zugaenge" data-tab="zugaenge" hidden>Zugänge</a>
+      </nav>
+      <div class="topbar-right">
+        <select id="athlet" class="input tp-athlet" aria-label="Athlet" hidden></select>
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="Darstellung wechseln">◐</button>
+        <button id="btn-abmelden" class="icon-btn" type="button" hidden>Abmelden</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="filterbar" class="filterbar" role="group" aria-label="Sportarten" hidden></div>
+    <main id="view">
+      <p class="muted loading">Lade …</p>
+    </main>
+    <footer id="fuss" class="foot" hidden>
+      <span id="data-info"></span>
+      <!-- Am Handy steht „Abmelden“ hier statt oben. -->
+      <button id="fuss-abmelden" class="mini-btn" type="button">Abmelden</button>
+    </footer>
+  </div>
+
+  <noscript><p class="container">Diese Seite braucht JavaScript.</p></noscript>
+  <script type="importmap">
+{
+  "imports": {
+    "/kalender/js/crypto.js": "/kalender/js/crypto.js?v=047a8811bf",
+    "/training/js/charts.js": "/training/js/charts.js?v=f1f24196bf",
+    "/training/js/format.js": "/training/js/format.js?v=ecb761fffc",
+    "/training/js/map.js": "/training/js/map.js?v=767c16eaf7",
+    "/training/js/model.js": "/training/js/model.js?v=3554b917d9",
+    "/training/js/rekorde-keystore.js": "/training/js/rekorde-keystore.js?v=fd9acbcfd5",
+    "/training/js/rekorde-sync.js": "/training/js/rekorde-sync.js?v=ccc33c51c6",
+    "/training/js/rekorde.js": "/training/js/rekorde.js?v=d29cc7bc6a",
+    "/training/js/source.js": "/training/js/source.js?v=b5d619be31",
+    "/training/js/ui.js": "/training/js/ui.js?v=e6148a0c4e",
+    "/training/js/views/activity.js": "/training/js/views/activity.js?v=17a7cb591c",
+    "/training/js/views/fitness.js": "/training/js/views/fitness.js?v=1cb7b1fac7",
+    "/training/js/views/list.js": "/training/js/views/list.js?v=96c3418dc7",
+    "/training/js/views/overview.js": "/training/js/views/overview.js?v=4dee2e5857",
+    "/training/js/views/records.js": "/training/js/views/records.js?v=e8a994b644",
+    "/training/js/views/rekorde-view.js": "/training/js/views/rekorde-view.js?v=167f36a57f",
+    "/trainingsplaene/js/api.js": "/trainingsplaene/js/api.js?v=5c652090aa",
+    "/trainingsplaene/js/aufbereitung.js": "/trainingsplaene/js/aufbereitung.js?v=44be9a5595",
+    "/trainingsplaene/js/bestand.js": "/trainingsplaene/js/bestand.js?v=8cfde9c60b",
+    "/trainingsplaene/js/config.js": "/trainingsplaene/js/config.js?v=2083cc9b50",
+    "/trainingsplaene/js/dateien.js": "/trainingsplaene/js/dateien.js?v=8e55407c80",
+    "/trainingsplaene/js/einheit.js": "/trainingsplaene/js/einheit.js?v=e65d9218d0",
+    "/trainingsplaene/js/fit.js": "/trainingsplaene/js/fit.js?v=c0865573d5",
+    "/trainingsplaene/js/geraete.js": "/trainingsplaene/js/geraete.js?v=b82ea47444",
+    "/trainingsplaene/js/gpx.js": "/trainingsplaene/js/gpx.js?v=e330d59b2c",
+    "/trainingsplaene/js/hochladen.js": "/trainingsplaene/js/hochladen.js?v=9898d89fc4",
+    "/trainingsplaene/js/kalender.js": "/trainingsplaene/js/kalender.js?v=3b4d8eadcb",
+    "/trainingsplaene/js/krypto.js": "/trainingsplaene/js/krypto.js?v=92cdbe956b",
+    "/trainingsplaene/js/schwellen.js": "/trainingsplaene/js/schwellen.js?v=fd2f962086",
+    "/trainingsplaene/js/sitzung.js": "/trainingsplaene/js/sitzung.js?v=c6151b4d79",
+    "/trainingsplaene/js/teile.js": "/trainingsplaene/js/teile.js?v=39951ef53e",
+    "/trainingsplaene/js/uebungen.js": "/trainingsplaene/js/uebungen.js?v=178484fd61",
+    "/trainingsplaene/js/zugaenge.js": "/trainingsplaene/js/zugaenge.js?v=53a00211a6",
+    "/trainingsplaene/js/zuordnung.js": "/trainingsplaene/js/zuordnung.js?v=3ac4dd8898"
+  }
+}
+</script>
+  <script type="module" src="/trainingsplaene/js/app.js?v=f743043aa7"></script>
+</body>
+</html>
