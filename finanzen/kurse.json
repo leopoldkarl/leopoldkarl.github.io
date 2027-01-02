@@ -1,7 +1,7 @@
 {
  "source": "OeNB-Webservice, Referenzkurse der EZB EUR-CHF (VDBKUREFEURCHF), letzter Kurs je Woche",
  "unit": "CHF je 1 EUR",
- "updated": "2026-12-26T14:08:14+00:00",
+ "updated": "2027-01-02T14:26:30+00:00",
  "rates": [
   {
    "date": "2026-04-02",
@@ -158,6 +158,10 @@
   {
    "date": "2026-12-24",
    "chfPerEur": 0.9249
+  },
+  {
+   "date": "2026-12-31",
+   "chfPerEur": 0.9209
   }
  ]
 }
